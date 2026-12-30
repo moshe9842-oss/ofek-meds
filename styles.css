@@ -824,3 +824,26 @@ html body #pdf-stage section.page.cover > .logos > img {height:38mm!important;}
 #pdf-stage .page.psych.psych-long .lbl {margin:.8mm 0 .5mm;}
 #pdf-stage .page.psych.psych-long .notes {padding-top:1.5mm;padding-bottom:1.5mm;}
 #pdf-stage .page.psych.psych-long .wl {height:5.5mm;}
+
+/* Signed psychiatrist forms: screen only, never stored in the browser. */
+.signed-top,.signed-forms{max-width:210mm;margin:12px auto;padding:12px 16px;box-sizing:border-box;direction:rtl;font-family:Arial,sans-serif}
+.signed-forms h2{font-size:21px;margin:0 0 10px;color:var(--teal)}
+.signed-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;font-family:Arial,sans-serif}
+.signed-panel{background:#fff;color:#18332c;width:100%;max-width:760px;max-height:94vh;max-height:94dvh;overflow:auto;border-radius:12px;padding:18px;box-sizing:border-box}
+.signed-head{position:sticky;top:-18px;background:#fff;z-index:2;padding:18px 0 8px;margin-top:-18px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.signed-head h2{font-size:22px;margin:0;color:var(--teal)}
+.signed-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.signed-date,.signed-select{display:block;width:100%;max-width:360px;min-height:44px;padding:8px;border:1px solid #9bb4ac;border-radius:7px;font-size:16px;background:#fff;box-sizing:border-box;margin:6px 0 12px}
+.signed-label{display:block;font-weight:700}
+.signed-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.signed-page{border:1px solid #ccdcd6;border-radius:8px;padding:10px;text-align:center;overflow-wrap:anywhere}
+.signed-page img{display:block;width:100%;height:200px;object-fit:contain;background:#f4f4f4;margin-top:8px}
+.signed-page .signed-actions{justify-content:center}
+.signed-upload{width:100%;min-height:46px;font-size:18px}
+.signed-status{margin-top:10px;white-space:pre-wrap}
+.signed-error{color:#ad2118;font-weight:700}
+.signed-list{display:grid;gap:8px;margin-top:8px}
+.signed-item{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;width:100%;text-align:right;padding:12px;min-height:44px}
+.signed-preview{display:block;width:100%;height:60vh;border:1px solid #ccdcd6;margin-top:12px}
+a.signed-open,a.signed-download{text-decoration:none;display:inline-flex;align-items:center}
+@media print{.signed-top,.signed-forms,.signed-overlay,.cardex-date-hint{display:none!important}}

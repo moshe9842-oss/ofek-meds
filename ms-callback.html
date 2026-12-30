@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Microsoft</title>
+<style>body{font-family:Arial,sans-serif;margin:24px}textarea{display:block;width:100%;max-width:720px;min-height:120px;direction:ltr;box-sizing:border-box;margin-bottom:12px}button{font-size:18px;padding:8px 20px}</style>
+</head>
+<body>
+<textarea id="code" readonly aria-label="code"></textarea>
+<button id="copy" type="button">העתקה</button>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var code = document.getElementById('code');
+  code.value = params.get('code') || '';
+  if (window.history && history.replaceState) history.replaceState(null, '', window.location.pathname);
+  document.getElementById('copy').addEventListener('click', function () {
+    code.focus();
+    code.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code.value).catch(function () { document.execCommand('copy'); });
+    } else {
+      document.execCommand('copy');
+    }
+  });
+})();
+</script>
+</body>
+</html>

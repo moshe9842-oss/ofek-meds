@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v3';
+const SHELL_CACHE = 'ofek-meds-shell-v4';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,9 +10,9 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
-  './styles.css?v=3',
-  './pdf.js?v=3',
-  './app.js?v=3',
+  './styles.css?v=4',
+  './pdf.js?v=4',
+  './app.js?v=4',
   './pdf.js',
   './fonts/david-libre-hebrew-400-normal.woff2',
   './fonts/david-libre-hebrew-500-normal.woff2',
@@ -57,6 +57,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  if (url.origin === self.location.origin && url.pathname.endsWith('/ms-callback.html')) return;
   // Never cache any cross-origin request (Apps Script, Google APIs, etc.).
   if (url.origin !== self.location.origin) return;
 

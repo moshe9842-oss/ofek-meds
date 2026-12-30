@@ -511,6 +511,7 @@ async function generate(html, name, options) {
 
 window.OFEK_PDF = {
   generate: generate,
+  fromImages: function (pages, title) { return buildPdf(pages, title); },
   preload: function () { return loadResources().catch(function () {}); }
 };
 })();

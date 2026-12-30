@@ -391,7 +391,12 @@ function detailsHtml(r, psych) {
     return '<div class="details"><div class="d"><span class="date-label">תאריך הביקור:</span> <span dir="ltr" data-rf="date">' + esc(r.date) + '</span></div>' +
       f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
   }
-  return '<div class="details">' + f('date', 'd', '') + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
+  var dateHtml = f('date', 'd', '');
+  if (S.editing && !S.print && S.data && S.data.autoCardexDateEnabled) {
+    var hint = '<div class="cardex-date-hint noprint" dir="rtl" style="font-size:12px;font-weight:400;direction:rtl;color:#3A5A52">התאריך יתעדכן אוטומטית לתאריך השינוי בתרופות</div>';
+    dateHtml = dateHtml.slice(0, -'</div>'.length) + hint + '</div>';
+  }
+  return '<div class="details">' + dateHtml + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
 }
 var SHADES = { 'בוקר': '#E8F4F1', 'צהריים': '#FBF3DC', 'צהרים': '#FBF3DC', 'אחר צהריים': '#FCEBDD', 'אחר צהרים': '#FCEBDD', 'ערב': '#E6EEF6', 'לפני שינה': '#EFEAF6' };
 
@@ -619,6 +624,7 @@ function closePdfDialog() {
 }
 
 function clearPrivateOutput() {
+  if (typeof clearSignedPrivate === 'function') clearSignedPrivate();
   closePdfDialog();
   clearFallbackPrint();
   Array.prototype.forEach.call(document.querySelectorAll('#pdf-stage'), function (el) { el.remove(); });
@@ -1016,6 +1022,7 @@ function render() {
   else if (S.view === 'print' && S.print) app.innerHTML = renderPsychPreview();
   prepareSheets();
   decorateNavigation();
+  decorateSignedForms();
   window.scrollTo(0, 0);
 }
 
@@ -1506,13 +1513,16 @@ function reload(manual) {
   return call('apiRefresh').then(function (res) {
     if (!res.ok) { if (res.error === 'auth' || sessionEnded(res)) return; return denied(res.email); }
     S.data.houses = res.houses; S.data.loadedAt = res.loadedAt; S.canEdit = res.canEdit;
+    S.data.signedFormsEnabled = !!res.signedFormsEnabled;
+    S.data.autoCardexDateEnabled = !!res.autoCardexDateEnabled;
+    S.data.signedStorageConfigured = !!res.signedStorageConfigured;
     if (manual) toast('רוענן');
     if (!(S.editing && S.dirty) && !S.editing) render();
   }).catch(function (e) { if (manual) fail(e); });
 }
 
 // auto refresh every 45 seconds, only when not editing
-setInterval(function () { if (S.data && !S.editing && !document.getElementById('add-resident-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
+setInterval(function () { if (S.data && !S.editing && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
 
 function bootstrapApp() {
   app.innerHTML = '<div class="msg">טוען…</div>';
@@ -1550,6 +1560,548 @@ if (LOCAL) {
     renderSignIn(sessionEndMessage('expired'));
   } else {
     renderSignIn();
+  }
+}
+
+
+// ------------------------------------------------------------ signed psychiatrist forms
+var signedDialog = null;
+var signedLists = Object.create(null);
+var signedUrls = [];
+
+function signedEnabled() { return !!(S.data && S.data.signedFormsEnabled); }
+function signedMobile() {
+  return isIOS() || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+}
+function signedToday() {
+  var p = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  return p.year + '-' + p.month + '-' + p.day;
+}
+function signedEl(tag, text, cls) {
+  var e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function signedButton(text, fn, cls) {
+  var b = signedEl('button', text, cls || 'btn');
+  b.type = 'button';
+  b.addEventListener('click', fn);
+  return b;
+}
+function signedUrl(blob) {
+  var u = URL.createObjectURL(blob);
+  signedUrls.push(u);
+  return u;
+}
+function signedRevoke(u) {
+  if (!u) return;
+  URL.revokeObjectURL(u);
+  signedUrls = signedUrls.filter(function (x) { return x !== u; });
+}
+function closeSignedDialog(force) {
+  if (!signedDialog) return true;
+  if (signedDialog.busy && !force) return false;
+  var d = signedDialog;
+  signedDialog = null;
+  d.closed = true;
+  d.pages = [];
+  d.file = null;
+  d.overlay.remove();
+  signedUrls.forEach(function (u) { URL.revokeObjectURL(u); });
+  signedUrls = [];
+  return true;
+}
+function clearSignedPrivate() {
+  closeSignedDialog(true);
+  signedLists = Object.create(null);
+}
+function signedOpenDialog(title) {
+  closeSignedDialog(true);
+  var overlay = signedEl('div', null, 'signed-overlay noprint');
+  overlay.id = 'signed-dialog';
+  overlay.setAttribute('dir', 'rtl');
+  var panel = signedEl('div', null, 'signed-panel');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-label', title);
+  var head = signedEl('div', null, 'signed-head');
+  head.appendChild(signedEl('h2', title));
+  var close = signedButton('סגירה', function () {
+    if (signedDialog && signedDialog.pages.length && !signedDialog.busy &&
+        !confirm('לסגור בלי להעלות את הטופס?')) return;
+    closeSignedDialog(false);
+  });
+  head.appendChild(close);
+  panel.appendChild(head);
+  var body = signedEl('div', null);
+  panel.appendChild(body);
+  var status = signedEl('div', null, 'signed-status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  panel.appendChild(status);
+  overlay.appendChild(panel);
+  document.body.appendChild(overlay);
+  signedDialog = { overlay: overlay, panel: panel, body: body, status: status, close: close,
+                   pages: [], busy: false, closed: false, file: null };
+  close.focus();
+  return signedDialog;
+}
+function signedAlive(d) { return signedDialog === d && !d.closed; }
+function signedMessage(res) {
+  if (!res) return 'לא התקבלה תשובה מהשרת.';
+  if (res.error === 'unknown_action') return 'השרת עדיין לא עודכן לתמיכה בטפסים חתומים.';
+  if (res.error === 'denied') return 'אין הרשאה לפעולה זו.';
+  if (res.error === 'busy') return 'המערכת עסוקה. נסו שוב בעוד רגע.';
+  if (res.error === 'auth') return 'יש להתחבר מחדש.';
+  return res.message || ('הפעולה נכשלה: ' + (res.error || ''));
+}
+function signedSetStatus(d, text, error) {
+  if (!signedAlive(d)) return;
+  d.status.textContent = text || '';
+  d.status.className = 'signed-status' + (error ? ' signed-error' : '');
+}
+
+function signedScanUnavailable(button) {
+  if (S.data && S.data.signedStorageConfigured) return false;
+  button.textContent = 'שמירת טפסים עוד לא הוגדרה';
+  return true;
+}
+function signedConfigureButton(button) {
+  if (!(S.data && S.data.signedStorageConfigured)) button.textContent = 'שמירת טפסים עוד לא הוגדרה';
+  return button;
+}
+function signedScanButton(hid, rid, date) {
+  var button = signedButton('סריקת טופס חתום', function () {
+    if (signedScanUnavailable(button)) return;
+    var resolvedDate = date;
+    if (S.view === 'psychSetup') {
+      var input = document.getElementById('psychDate');
+      if (input && input.value) resolvedDate = input.value;
+      if (!rid) {
+        var selected = Array.prototype.map.call(document.querySelectorAll('.psychRes:checked'), function (c) { return c.value; });
+        if (selected.length === 1) { openSignedScan(hid, selected[0], resolvedDate); return; }
+        signedChooseResident(hid, selected.length ? selected : null, resolvedDate);
+        return;
+      }
+    }
+    if (rid) openSignedScan(hid, rid, resolvedDate);
+    else signedChooseResident(hid, null, resolvedDate);
+  }, 'btn signed-scan');
+  return signedConfigureButton(button);
+}
+function signedChooseResident(hid, allowed, date) {
+  var h = house(hid);
+  if (!h) return;
+  var d = signedOpenDialog('סריקת טופס חתום — בחירת דייר');
+  var label = signedEl('label', 'דייר');
+  var select = signedEl('select', null, 'signed-select');
+  select.id = 'signed-resident-select';
+  label.htmlFor = select.id;
+  var empty = signedEl('option', 'בחרו דייר');
+  empty.value = '';
+  select.appendChild(empty);
+  h.residents.filter(function (r) { return !r.removed && (!allowed || allowed.indexOf(r.id) >= 0); }).forEach(function (r) {
+    var o = signedEl('option', r.name);
+    o.value = r.id;
+    select.appendChild(o);
+  });
+  d.body.appendChild(label);
+  d.body.appendChild(select);
+  d.body.appendChild(signedButton('המשך', function () {
+    if (!select.value) { signedSetStatus(d, 'בחרו דייר.', true); return; }
+    openSignedScan(hid, select.value, date);
+  }, 'btn primary'));
+}
+
+function signedBlobData(blob) {
+  return new Promise(function (resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function () { resolve(String(reader.result)); };
+    reader.onerror = function () { reject(new Error('לא ניתן לקרוא את הקובץ.')); };
+    reader.readAsDataURL(blob);
+  });
+}
+function signedLoadImage(url) {
+  return new Promise(function (resolve, reject) {
+    var img = new Image();
+    img.onload = function () { resolve(img); };
+    img.onerror = function () { reject(new Error('לא ניתן לקרוא את התמונה. נסו לצלם שוב או לבחור תמונת JPG או PNG.')); };
+    img.src = url;
+  });
+}
+async function signedKind(file) {
+  var head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  var magic = String.fromCharCode.apply(null, Array.from(head));
+  if (magic === '%PDF-') return 'pdf';
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) throw new Error('קובץ ה-PDF אינו תקין.');
+  if (/^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '')) return 'image';
+  throw new Error('ניתן לבחור תמונות או קובץ PDF בלבד.');
+}
+function signedCanvasBlob(canvas, quality) {
+  return new Promise(function (resolve, reject) {
+    canvas.toBlob(function (b) {
+      if (b) resolve(b); else reject(new Error('לא ניתן ליצור את קובץ ה-PDF.'));
+    }, 'image/jpeg', quality);
+  });
+}
+async function signedMakePdf(pages) {
+  var limit = 4800000;
+  if (pages.length === 1 && pages[0].pdf) {
+    if (pages[0].file.size > 5 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מ-5MB. בחרו קובץ קטן יותר או צלמו את העמודים.');
+    return pages[0].file;
+  }
+  var levels = [[1600, .80], [1280, .70], [1050, .60], [850, .50], [680, .42], [520, .35]];
+  for (var l = 0; l < levels.length; l++) {
+    var output = [], total = 0;
+    for (var i = 0; i < pages.length; i++) {
+      var img = await signedLoadImage(pages[i].url);
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(levels[l][0] * 210 / 297);
+      canvas.height = levels[l][0];
+      try {
+        var c = canvas.getContext('2d');
+        c.fillStyle = '#fff';
+        c.fillRect(0, 0, canvas.width, canvas.height);
+        var margin = Math.round(canvas.width * .025);
+        var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+        if (!iw || !ih) throw new Error('לא ניתן לקרוא את התמונה.');
+        var scale = Math.min((canvas.width - 2 * margin) / iw, (canvas.height - 2 * margin) / ih);
+        var w = iw * scale, h = ih * scale;
+        c.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        var jpeg = await signedCanvasBlob(canvas, levels[l][1]);
+        var bytes = new Uint8Array(await jpeg.arrayBuffer());
+        output.push({ width: canvas.width, height: canvas.height, bytes: bytes, text: [] });
+        total += bytes.length;
+      } finally {
+        canvas.width = 0; canvas.height = 0;
+      }
+      if (total > limit) break;
+    }
+    if (output.length === pages.length && total <= limit) {
+      var pdf = window.OFEK_PDF.fromImages(output, 'ביקור פסיכיאטר חתום');
+      if (pdf.size <= limit) return pdf;
+    }
+  }
+  throw new Error('הקובץ גדול מדי גם לאחר דחיסה. העלו פחות עמודים בכל פעם.');
+}
+
+function openSignedScan(hid, rid, initialDate) {
+  if (!S.data || !S.data.signedStorageConfigured) { toast('שמירת טפסים עוד לא הוגדרה'); return; }
+  var r = resident(hid, rid);
+  if (!r || r.removed || !S.canEdit || !signedEnabled()) return;
+  var d = signedOpenDialog('סריקת טופס חתום — ' + r.name);
+  var label = signedEl('label', 'תאריך הביקור', 'signed-label');
+  var date = signedEl('input', null, 'signed-date');
+  date.type = 'date';
+  date.id = 'signed-visit-date';
+  date.required = true;
+  date.value = /^\d{4}-\d{2}-\d{2}$/.test(initialDate || '') ? initialDate : signedToday();
+  label.htmlFor = date.id;
+  d.body.appendChild(label);
+  d.body.appendChild(date);
+
+  var mobile = signedMobile();
+  var camera = signedEl('input');
+  camera.type = 'file';
+  camera.accept = 'image/*,application/pdf';
+  camera.setAttribute('capture', 'environment');
+  camera.hidden = true;
+  camera.id = 'signed-camera';
+  var picker = signedEl('input');
+  picker.type = 'file';
+  picker.accept = 'image/*,application/pdf';
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.id = 'signed-picker';
+  d.body.appendChild(camera);
+  d.body.appendChild(picker);
+
+  var target = -1;
+  var controls = signedEl('div', null, 'signed-actions');
+  var list = signedEl('div', null, 'signed-pages');
+  var add = signedButton(mobile ? 'צילום עמוד' : 'הוספת עמוד', function () {
+    target = -1;
+    if (mobile) camera.click(); else picker.click();
+  });
+  var choose = signedButton('בחירת תמונה או PDF קיימים', function () { target = -1; picker.click(); });
+  controls.appendChild(add);
+  controls.appendChild(choose);
+  d.body.appendChild(controls);
+  d.body.appendChild(list);
+  var upload = signedButton('העלאה', function () { submit(); }, 'btn primary signed-upload');
+  d.body.appendChild(upload);
+
+  var pending = null;
+  function resetPending() { pending = null; }
+
+  function renderPages() {
+    if (!signedAlive(d)) return;
+    list.textContent = '';
+    d.pages.forEach(function (p, i) {
+      var row = signedEl('div', null, 'signed-page');
+      row.appendChild(signedEl('div', p.pdf ? 'PDF — ' + p.file.name : 'עמוד ' + (i + 1)));
+      if (!p.pdf) {
+        var img = signedEl('img');
+        img.src = p.url;
+        img.alt = 'עמוד ' + (i + 1);
+        row.appendChild(img);
+      }
+      var actions = signedEl('div', null, 'signed-actions');
+      var retake = signedButton(p.pdf ? 'החלפת קובץ' : (mobile ? 'צילום מחדש' : 'החלפת עמוד'), function () {
+        target = i;
+        if (mobile && !p.pdf) camera.click(); else picker.click();
+      }, 'btn small signed-retake');
+      actions.appendChild(retake);
+      if (mobile && !p.pdf) {
+        actions.appendChild(signedButton('החלפה מקובץ', function () { target = i; picker.click(); }, 'btn small'));
+      }
+      actions.appendChild(signedButton('הסרה', function () {
+        if (d.busy) return;
+        signedRevoke(p.url);
+        d.pages.splice(i, 1);
+        resetPending();
+        signedSetStatus(d, '');
+        renderPages();
+      }, 'btn small warn signed-remove'));
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+    add.textContent = d.pages.length ? (mobile ? 'הוספת עמוד (צילום)' : 'הוספת עמוד') : (mobile ? 'צילום עמוד' : 'הוספת עמוד');
+    if (!mobile && !d.pages.length) add.textContent = 'בחירת קבצים';
+    choose.hidden = !mobile && !d.pages.length;
+    setBusy(d.busy);
+  }
+
+  function setBusy(b) {
+    d.busy = b;
+    d.overlay.querySelectorAll('button, input, select').forEach(function (el) { el.disabled = b; });
+    upload.disabled = b || !d.pages.length;
+  }
+
+  async function receive(input) {
+    var files = Array.prototype.slice.call(input.files || []);
+    input.value = '';
+    if (!files.length || !signedAlive(d)) return;
+    var replace = target;
+    target = -1;
+    setBusy(true);
+    var added = [];
+    try {
+      if (replace >= 0 && files.length !== 1) throw new Error('להחלפת עמוד יש לבחור קובץ אחד.');
+      var next = d.pages.slice();
+      if (replace >= 0) next.splice(replace, 1);
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        if (f.size > 40 * 1024 * 1024) throw new Error('הקובץ שנבחר גדול מדי.');
+        var kind = await signedKind(f);
+        if (!signedAlive(d)) throw new Error('החלון נסגר.');
+        var item = { file: f, pdf: kind === 'pdf', url: null };
+        if (item.pdf) {
+          if (f.size > 5 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מ-5MB. בחרו קובץ קטן יותר או צלמו את העמודים.');
+        } else {
+          item.url = signedUrl(f);
+        }
+        added.push(item);
+        if (!item.pdf) await signedLoadImage(item.url);
+        next.push(item);
+      }
+      if (!signedAlive(d)) throw new Error('החלון נסגר.');
+      if (next.some(function (p) { return p.pdf; }) && next.length > 1) {
+        throw new Error('ניתן להעלות קובץ PDF אחד בלבד, או מספר תמונות. הסירו את העמודים הקיימים כדי להחליף את סוג הקובץ.');
+      }
+      if (next.length > 20) throw new Error('ניתן להעלות עד 20 עמודים בכל טופס.');
+      if (replace >= 0) signedRevoke(d.pages[replace].url);
+      d.pages = next;
+      resetPending();
+      signedSetStatus(d, '');
+    } catch (e) {
+      added.forEach(function (p) { signedRevoke(p.url); });
+      signedSetStatus(d, e && e.message || String(e), true);
+    } finally {
+      if (signedAlive(d)) { setBusy(false); renderPages(); }
+    }
+  }
+  camera.addEventListener('change', function () { receive(camera); });
+  picker.addEventListener('change', function () { receive(picker); });
+  date.addEventListener('change', resetPending);
+
+  async function submit() {
+    if (!signedAlive(d) || d.busy || !d.pages.length) return;
+    if (!date.value || !date.validity.valid) { signedSetStatus(d, 'בחרו תאריך ביקור תקין.', true); return; }
+    if (!S.canEdit) { signedSetStatus(d, 'אין הרשאה להעלאה.', true); return; }
+    setBusy(true);
+    signedSetStatus(d, 'מכין את קובץ ה-PDF…');
+    try {
+      if (!pending) {
+        var pdf = await signedMakePdf(d.pages);
+        var data = await signedBlobData(pdf);
+        if (!signedAlive(d)) return;
+        pending = { residentId: r.id, visitDate: date.value, mimeType: 'application/pdf',
+                    base64: data.slice(data.indexOf(',') + 1), requestId: randomHex(16) };
+      }
+      signedSetStatus(d, 'מעלה את הטופס…');
+      var res = await call('apiSignedUpload', pending);
+      if (!signedAlive(d)) return;
+      if (!res || !res.ok) {
+        if (res && res.error === 'not_configured') {
+          S.data.signedStorageConfigured = false;
+          upload.textContent = 'שמירת טפסים עוד לא הוגדרה';
+          signedSetStatus(d, 'שמירת טפסים עוד לא הוגדרה');
+          return;
+        }
+        signedSetStatus(d, signedMessage(res), true);
+        return;
+      }
+      closeSignedDialog(true);
+      delete signedLists[r.id];
+      toast('הטופס החתום הועלה');
+      if (S.data && S.view === 'resident' && S.residentId === r.id && !S.editing) loadSignedList(hid, r.id, true);
+    } catch (e) {
+      signedSetStatus(d, (e && e.message || 'ההעלאה נכשלה.') + ' אפשר לנסות שוב.', true);
+    } finally {
+      if (signedAlive(d)) renderPages();
+    }
+  }
+  renderPages();
+}
+
+function loadSignedList(hid, rid, force) {
+  var entry = signedLists[rid];
+  if (!entry || force) {
+    entry = signedLists[rid] = { loading: true, forms: [], error: '' };
+    var owner = signedLists;
+    call('apiSignedList', { residentId: rid }).then(function (res) {
+      if (signedLists !== owner || signedLists[rid] !== entry) return;
+      entry.loading = false;
+      if (res && res.ok) {
+        entry.forms = res.forms || [];
+        entry.canUpload = res.canUpload;
+        if (S.data && typeof res.signedStorageConfigured === 'boolean') {
+          S.data.signedStorageConfigured = res.signedStorageConfigured;
+          Array.prototype.forEach.call(app.querySelectorAll('.signed-scan'), function (b) {
+            b.textContent = res.signedStorageConfigured ? 'סריקת טופס חתום' : 'שמירת טפסים עוד לא הוגדרה';
+          });
+        }
+      } else entry.error = signedMessage(res);
+      drawSignedList(hid, rid);
+    }).catch(function (e) {
+      if (signedLists !== owner || signedLists[rid] !== entry) return;
+      entry.loading = false;
+      entry.error = e && e.message || 'לא ניתן לטעון את הטפסים.';
+      drawSignedList(hid, rid);
+    });
+  }
+  drawSignedList(hid, rid);
+}
+
+function drawSignedList(hid, rid) {
+  var panel = document.getElementById('signed-forms');
+  if (!panel || panel.dataset.resident !== rid) return;
+  var box = panel.querySelector('.signed-list');
+  var entry = signedLists[rid];
+  box.textContent = '';
+  if (!entry || entry.loading) { box.textContent = 'טוען טפסים חתומים…'; return; }
+  if (entry.error) { box.textContent = entry.error; return; }
+  if (!entry.forms.length) { box.textContent = 'אין עדיין טפסים חתומים.'; return; }
+  entry.forms.forEach(function (f) {
+    var b = signedButton('', function () { openSignedForm(rid, f); }, 'btn signed-item');
+    var dt = signedEl('span', 'תאריך ביקור: ' + f.visitDate);
+    var by = signedEl('span', 'הועלה על ידי: ' + f.uploadedBy);
+    b.appendChild(dt); b.appendChild(by);
+    box.appendChild(b);
+  });
+}
+
+function openSignedForm(rid, f) {
+  var d = signedOpenDialog('טופס חתום — ' + f.visitDate);
+  signedSetStatus(d, 'טוען את הטופס…');
+  call('apiSignedView', { residentId: rid, id: f.id }).then(function (res) {
+    if (!signedAlive(d)) return;
+    if (!res || !res.ok) { signedSetStatus(d, signedMessage(res), true); return; }
+    if (res.mimeType !== 'application/pdf' || typeof res.base64 !== 'string') throw new Error('הקובץ שהתקבל אינו תקין.');
+    var binary = atob(res.base64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var file = new File([bytes], res.fileName, { type: 'application/pdf' });
+    d.file = file;
+    var url = signedUrl(file);
+    signedSetStatus(d, '');
+    var actions = signedEl('div', null, 'signed-actions');
+    var open = signedEl('a', 'פתיחת PDF', 'btn primary signed-open');
+    open.href = url;
+    open.target = '_blank';
+    open.rel = 'noopener';
+    actions.appendChild(open);
+    if (canSharePdf(file)) {
+      actions.appendChild(signedButton('שיתוף PDF', function () {
+        try {
+          Promise.resolve(navigator.share({ files: [file], title: file.name })).catch(function (e) {
+            if (!e || e.name !== 'AbortError') signedSetStatus(d, 'לא ניתן לשתף את הקובץ. אפשר להוריד אותו.', true);
+          });
+        } catch (e) { signedSetStatus(d, 'לא ניתן לשתף את הקובץ. אפשר להוריד אותו.', true); }
+      }));
+    }
+    var download = signedEl('a', 'הורדת PDF', 'btn signed-download');
+    download.href = url;
+    download.download = file.name;
+    actions.appendChild(download);
+    d.body.appendChild(actions);
+    if (!signedMobile()) {
+      var frame = signedEl('iframe', null, 'signed-preview');
+      frame.title = 'טופס חתום';
+      frame.src = url;
+      d.body.appendChild(frame);
+    }
+  }).catch(function (e) { signedSetStatus(d, e && e.message || 'לא ניתן לפתוח את הטופס.', true); });
+}
+
+function decorateSignedForms() {
+  if (!signedEnabled() || S.directPrint) return;
+  if (document.body.classList.contains('direct-print-window')) return;
+  if (S.view === 'resident' && !S.editing) {
+    var h = house(S.houseId), r = resident(S.houseId, S.residentId);
+    if (!h || !r) return;
+    var panel = signedEl('section', null, 'panel signed-forms noprint');
+    panel.id = 'signed-forms';
+    panel.dataset.resident = r.id;
+    panel.setAttribute('dir', 'rtl');
+    panel.appendChild(signedEl('h2', 'טפסים חתומים'));
+    var actions = signedEl('div', null, 'signed-actions');
+    // Put the scan action above the cardex as well, so it is easy to find.
+    if (S.canEdit && !r.removed) {
+      var top = signedEl('div', null, 'signed-top noprint');
+      top.appendChild(signedScanButton(h.id, r.id, ''));
+      var toolbar = app.querySelector('.bar');
+      if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(top, toolbar.nextSibling);
+      else app.insertBefore(top, app.firstChild);
+    }
+    actions.appendChild(signedButton('רענון רשימה', function () { loadSignedList(h.id, r.id, true); }, 'btn small'));
+    panel.appendChild(actions);
+    panel.appendChild(signedEl('div', null, 'signed-list'));
+    app.appendChild(panel);
+    // Cached only in memory; refreshed when navigating to the resident.
+    loadSignedList(h.id, r.id, true);
+  } else if ((S.view === 'psychSetup' || (S.view === 'print' && S.print && S.print.kind === 'psych')) && S.canEdit) {
+    var ph = S.view === 'print' ? S.print.houseId : S.houseId;
+    var box = signedEl('div', null, 'signed-top noprint');
+    if (S.view === 'print') {
+      var ids = S.print.ids || [];
+      var previewButton = signedButton('סריקת טופס חתום', function () {
+        if (signedScanUnavailable(previewButton)) return;
+        var pd = S.psych && S.psych.date || '';
+        if (ids.length === 1) openSignedScan(ph, ids[0], pd);
+        else signedChooseResident(ph, ids, pd);
+      }, 'btn signed-scan');
+      box.appendChild(signedConfigureButton(previewButton));
+    } else {
+      box.appendChild(signedScanButton(ph, null, S.psych && S.psych.date || ''));
+    }
+    var barEl = app.querySelector('.bar');
+    if (barEl && barEl.parentNode) barEl.parentNode.insertBefore(box, barEl.nextSibling);
+    else app.insertBefore(box, app.firstChild);
   }
 }
 

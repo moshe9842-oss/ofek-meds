@@ -98,6 +98,51 @@ function clearToken() {
   try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
 }
 
+// ---- saved sign-in (30-day session token issued by the server after Google sign-in)
+// Stored in localStorage so the sign-in survives closing the app. Only the opaque session
+// token and its expiry are stored here; no resident data is ever stored on the device.
+// If the server does not issue a session (older backend), nothing is stored and the app
+// behaves exactly as before (Google ID token in sessionStorage).
+var SESSION_KEY = 'ofek_meds_session';
+var sessionExpiredOnLoad = false;
+
+function getSession() {
+  try {
+    var raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (!o || typeof o.token !== 'string' || !o.token || !o.exp) { clearSession(); return null; }
+    if (Number(o.exp) <= Math.floor(Date.now() / 1000) + 5) { clearSession(); return null; }
+    return { token: o.token, exp: Number(o.exp) };
+  } catch (e) { return null; }
+}
+function hasSession() { return !!getSession(); }
+function saveSession(token, exp) {
+  if (typeof token !== 'string' || token.indexOf('os1.') !== 0) return;
+  var e = Number(exp);
+  if (!e) return;
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ token: token, exp: e })); } catch (err) {}
+  clearTimeout(authState.timer); // no hourly Google refresh while a saved sign-in exists
+  hideAuthBanner();
+}
+function clearSession() {
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+}
+function sessionEndMessage(reason) {
+  if (reason === 'expired') return 'פג תוקף ההתחברות השמורה (30 יום). יש להתחבר מחדש עם Google.';
+  if (reason === 'revoked') return 'ההתחברות השמורה בוטלה. יש להתחבר מחדש עם Google.';
+  if (reason === 'no_access') return 'אין לחשבון הזה הרשאה לקרדקס התרופות. אם צריך גישה, יש לפנות למשה אלמליח.';
+  return 'ההתחברות השמורה אינה תקפה. יש להתחבר מחדש עם Google.';
+}
+function endSavedSession(reason) {
+  clearSession();
+  clearToken();
+  S.data = null; S.email = ''; S.canEdit = false; S.editing = false; S.draft = null; S.dirty = false;
+  S.view = 'home';
+  hideAuthBanner();
+  renderSignIn(sessionEndMessage(reason));
+}
+
 function hideAuthBanner() {
   var b = document.getElementById('authBanner');
   if (b) { b.hidden = true; b.innerHTML = ''; }
@@ -129,7 +174,7 @@ function showReauthBanner(msg) {
 
 function scheduleTokenRefresh() {
   clearTimeout(authState.timer);
-  if (!authState.exp) return;
+  if (!authState.exp || hasSession()) return;
   // Refresh 5 minutes before the ~1h ID token expires.
   var ms = Math.max(10000, (authState.exp - 300) * 1000 - Date.now());
   authState.timer = setTimeout(function () {
@@ -265,6 +310,7 @@ function renderSignIn(errorMessage) {
 function signOut() {
   if (!leaveOk()) return;
   clearToken();
+  clearSession();
   S.data = null;
   S.email = '';
   S.canEdit = false;
@@ -284,19 +330,33 @@ function call(fn, arg) {
       setTimeout(function () { try { resolve(window.LOCAL_API[fn](arg)); } catch (e) { reject(e); } }, 10);
     });
   }
+  var sess = getSession();
   var token = getValidToken();
-  if (!token) {
+  if (!token && !sess) {
     return Promise.resolve({ ok: false, error: 'auth', reason: 'missing_token' });
   }
+  var reqBody = { action: fn, token: token || '', payload: arg === undefined ? null : arg };
+  if (sess) reqBody.session = sess.token;
   return fetch(cfg().apiUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: fn, token: token, payload: arg === undefined ? null : arg }),
+    body: JSON.stringify(reqBody),
     redirect: 'follow'
   }).then(function (resp) {
     if (!resp.ok) throw new Error('שגיאת תקשורת (' + resp.status + ')');
     return resp.json();
   }).then(function (res) {
+    if (res && res.ok && res.session) saveSession(res.session, res.sessionExp);
+    if (res && !res.ok && sess && (res.reason === 'expired' || res.reason === 'revoked' || res.reason === 'no_access' ||
+        res.reason === 'bad_signature' || res.reason === 'malformed_session')) {
+      endSavedSession(res.reason);
+      return res;
+    }
+    if (res && !res.ok && sess && res.error === 'auth' && !token) {
+      // e.g. the server no longer accepts this session
+      endSavedSession(res.reason);
+      return res;
+    }
     if (res && !res.ok && res.error === 'auth') {
       clearToken();
       if (S.data) showReauthBanner();
@@ -1426,6 +1486,10 @@ function save() {
   }).catch(fail);
 }
 
+function sessionEnded(res) {
+  return !!(res && !res.ok && (res.reason === 'expired' || res.reason === 'revoked' || res.reason === 'no_access' ||
+    res.reason === 'bad_signature' || res.reason === 'malformed_session'));
+}
 function denied(email) {
   S.data = null;
   if (LOCAL) {
@@ -1433,13 +1497,14 @@ function denied(email) {
     return;
   }
   clearToken();
+  clearSession();
   renderSignIn('אין לחשבון ' + (email ? '(' + email + ') ' : '') + 'הרשאה לקרדקס התרופות. אם צריך גישה, יש לפנות למשה אלמליח.');
 }
 function fail(e) { toast('שגיאה: ' + (e && e.message || e), true); }
 
 function reload(manual) {
   return call('apiRefresh').then(function (res) {
-    if (!res.ok) { if (res.error === 'auth') return; return denied(res.email); }
+    if (!res.ok) { if (res.error === 'auth' || sessionEnded(res)) return; return denied(res.email); }
     S.data.houses = res.houses; S.data.loadedAt = res.loadedAt; S.canEdit = res.canEdit;
     if (manual) toast('רוענן');
     if (!(S.editing && S.dirty) && !S.editing) render();
@@ -1453,6 +1518,7 @@ function bootstrapApp() {
   app.innerHTML = '<div class="msg">טוען…</div>';
   call('apiBootstrap').then(function (res) {
     if (!res.ok) {
+      if (sessionEnded(res)) return; // sign-in screen with the reason is already shown
       if (res.error === 'auth') return renderSignIn();
       return denied(res.email);
     }
@@ -1472,9 +1538,16 @@ if (LOCAL) {
   bootstrapApp();
 } else {
   consumeHashToken();
-  if (getValidToken()) {
+  var hadStored = false;
+  try { hadStored = !!localStorage.getItem(SESSION_KEY); } catch (e) {}
+  var savedSession = getSession();
+  if (savedSession) {
+    bootstrapApp(); // straight into the app, no Google prompt
+  } else if (getValidToken()) {
     scheduleTokenRefresh();
     bootstrapApp();
+  } else if (hadStored) {
+    renderSignIn(sessionEndMessage('expired'));
   } else {
     renderSignIn();
   }

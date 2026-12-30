@@ -1749,36 +1749,73 @@ function signedCanvasBlob(canvas, quality) {
     }, 'image/jpeg', quality);
   });
 }
+function signedIsRgbJpeg(bytes) {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  for (var i = 2; i + 9 < bytes.length;) {
+    if (bytes[i] !== 0xff) return false;
+    var marker = bytes[i + 1];
+    if (marker === 0xff) { i++; continue; }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) return bytes[i + 9] === 3;
+    if (marker === 0xda || marker === 0xd9) return false;
+    var len = (bytes[i + 2] << 8) | bytes[i + 3];
+    if (len < 2) return false;
+    i += 2 + len;
+  }
+  return false;
+}
 async function signedMakePdf(pages) {
   var limit = 4800000;
   if (pages.length === 1 && pages[0].pdf) {
     if (pages[0].file.size > 5 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מ-5MB. בחרו קובץ קטן יותר או צלמו את העמודים.');
     return pages[0].file;
   }
-  var levels = [[1600, .80], [1280, .70], [1050, .60], [850, .50], [680, .42], [520, .35]];
+  // Keep the original high-quality scan unless the upload limit requires compression.
+  // 1756 px on the long side of A4 is just over 150 DPI.
+  var levels = [[3000, .85], [3000, .78], [3000, .70], [2500, .75], [2339, .70], [2100, .68], [1900, .68], [1756, .68], [1756, .58], [1756, .50]];
   for (var l = 0; l < levels.length; l++) {
     var output = [], total = 0;
     for (var i = 0; i < pages.length; i++) {
       var img = await signedLoadImage(pages[i].url);
-      var canvas = document.createElement('canvas');
-      canvas.width = Math.round(levels[l][0] * 210 / 297);
-      canvas.height = levels[l][0];
+      var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      if (!iw || !ih) throw new Error('לא ניתן לקרוא את התמונה.');
+      var target = levels[l][0];
+      var bytes, width, height, box;
+      var canvas = null;
       try {
-        var c = canvas.getContext('2d');
-        c.fillStyle = '#fff';
-        c.fillRect(0, 0, canvas.width, canvas.height);
-        var margin = Math.round(canvas.width * .025);
-        var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-        if (!iw || !ih) throw new Error('לא ניתן לקרוא את התמונה.');
-        var scale = Math.min((canvas.width - 2 * margin) / iw, (canvas.height - 2 * margin) / ih);
-        var w = iw * scale, h = ih * scale;
-        c.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-        var jpeg = await signedCanvasBlob(canvas, levels[l][1]);
-        var bytes = new Uint8Array(await jpeg.arrayBuffer());
-        output.push({ width: canvas.width, height: canvas.height, bytes: bytes, text: [] });
+        if (l === 0 && pages[i].scanned && pages[i].file && pages[i].file.type === 'image/jpeg') {
+          var original = new Uint8Array(await pages[i].file.arrayBuffer());
+          if (signedIsRgbJpeg(original)) {
+            bytes = original; width = iw; height = ih;
+          }
+        }
+        if (!bytes) {
+          // Fill a portrait PDF canvas only as needed; preserve the image's own placement.
+          var aspect = iw / ih;
+          var maxLong = target;
+          var ratio = Math.min(1, maxLong / Math.max(iw, ih));
+          width = Math.max(1, Math.round(iw * ratio));
+          height = Math.max(1, Math.round(ih * ratio));
+          canvas = document.createElement('canvas');
+          canvas.width = width; canvas.height = height;
+          var c = canvas.getContext('2d');
+          c.fillStyle = '#fff';
+          c.fillRect(0, 0, width, height);
+          c.imageSmoothingEnabled = true;
+          c.imageSmoothingQuality = 'high';
+          c.drawImage(img, 0, 0, width, height);
+          var jpeg = await signedCanvasBlob(canvas, levels[l][1]);
+          bytes = new Uint8Array(await jpeg.arrayBuffer());
+        }
+        var pw = 595.2756, ph = 841.8898;
+        var fit = Math.min(pw / iw, ph / ih);
+        // Correct tiny rounding differences between the rendered page and A4.
+        if (Math.abs((iw / ih) / (pw / ph) - 1) < 0.003) box = [pw, ph, 0, 0];
+        else box = [iw * fit, ih * fit, (pw - iw * fit) / 2, (ph - ih * fit) / 2];
+        output.push({ width: width, height: height, bytes: bytes, text: [], box: box });
         total += bytes.length;
       } finally {
-        canvas.width = 0; canvas.height = 0;
+        if (canvas) { canvas.width = 0; canvas.height = 0; }
       }
       if (total > limit) break;
     }
@@ -1796,7 +1833,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=6';
+    s.src = './scan.js?v=7';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };

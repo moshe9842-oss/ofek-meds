@@ -442,7 +442,8 @@ function buildPdf(pages, title) {
     var id = 7 + i * 3;
     obj(id, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Resources << /XObject << /Im0 ' + (id + 1) + ' 0 R >> /Font << /F1 4 0 R >> >> /Contents ' + (id + 2) + ' 0 R >>');
     stream(id + 1, '/Type /XObject /Subtype /Image /Width ' + p.width + ' /Height ' + p.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', p.bytes);
-    var content = 'q\n595.2756 0 0 841.8898 0 0 cm\n/Im0 Do\nQ\nBT\n3 Tr\n';
+    var box = p.box || [595.2756, 841.8898, 0, 0];
+    var content = 'q\n' + [box[0], 0, 0, box[1], box[2], box[3]].map(num).join(' ') + ' cm\n/Im0 Do\nQ\nBT\n3 Tr\n';
     p.text.forEach(function (t) {
       var encoded = '';
       for (var j = 0; j < t.text.length; j++) encoded += chars.get(t.text.charCodeAt(j)).toString(16).padStart(4, '0');

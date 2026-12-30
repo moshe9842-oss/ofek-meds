@@ -7,10 +7,12 @@
   'use strict';
 
   var OPENCV_SRC = './vendor/opencv.js?v=4.13.0';
-  var WORK_LONG = 2600;     // working copy of the photo (memory limit for iPhone)
+  var WORK_LONG = 6000;     // retain normal camera photos at full resolution
+  var WORK_PIXELS = 16000000; // below the iOS canvas limit
   var DETECT_LONG = 800;    // detection runs on a small copy
-  var OUT_LONG = 1700;      // scanned page, long side
-  var JPEG_QUALITY = 0.72;
+  var OUT_LONG = 3000;      // scanned page, long side (~256 DPI A4)
+  var MIN_OUT_LONG = 2339;  // 200 DPI A4
+  var JPEG_QUALITY = 0.85;
   var A4 = 210 / 297;
 
   var cvPromise = null;
@@ -59,7 +61,7 @@
     var bmp = await loadBitmap(blob);
     var w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight;
     if (!w || !h) throw new Error('לא ניתן לקרוא את התמונה.');
-    var scale = Math.min(1, WORK_LONG / Math.max(w, h));
+    var scale = Math.min(1, WORK_LONG / Math.max(w, h), Math.sqrt(WORK_PIXELS / (w * h)));
     var c = makeCanvas(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
     var ctx = c.getContext('2d');
     ctx.fillStyle = '#fff';
@@ -743,8 +745,10 @@
     var w = (dist(q[1], q[0]) + dist(q[2], q[3])) / 2;
     var h = (dist(q[3], q[0]) + dist(q[2], q[1])) / 2;
     var portrait = h >= w;
+    var longest = Math.max(dist(q[1], q[0]), dist(q[2], q[3]), dist(q[3], q[0]), dist(q[2], q[1]));
+    var outLong = Math.round(Math.max(MIN_OUT_LONG, Math.min(OUT_LONG, longest)));
     if (rotation % 2) portrait = !portrait;
-    return portrait ? { w: Math.round(OUT_LONG * A4), h: OUT_LONG } : { w: OUT_LONG, h: Math.round(OUT_LONG * A4) };
+    return portrait ? { w: Math.round(outLong * A4), h: outLong } : { w: outLong, h: Math.round(outLong * A4) };
   }
 
   function warp(cv, src, corners, rotation) {
@@ -760,7 +764,7 @@
       var dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W - 1, 0, 0, H - 1, W - 1, H - 1]); mats.push(dstTri);
       var M = cv.getPerspectiveTransform(srcTri, dstTri); mats.push(M);
       var dst = new cv.Mat(); mats.push(dst);
-      cv.warpPerspective(img, dst, M, new cv.Size(W, H), cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(255, 255, 255, 255));
+      cv.warpPerspective(img, dst, M, new cv.Size(W, H), cv.INTER_CUBIC, cv.BORDER_CONSTANT, new cv.Scalar(255, 255, 255, 255));
       cv.imshow(out, dst);
     } finally { mats.forEach(function (m) { try { m.delete(); } catch (e) {} }); }
     if (rotation % 4) {
@@ -792,9 +796,74 @@
     return norm;
   }
 
-  // filter: 'scan' (clean B/W), 'gray', 'color'
+  // Enhanced document: flatten illumination, preserve continuous anti-aliased tones.
+  function enhancedDocument(cv, canvas) {
+    var mats = [];
+    function keep(m) { mats.push(m); return m; }
+    try {
+      var rgba = keep(cv.imread(canvas));
+      var g = keep(new cv.Mat());
+      cv.cvtColor(rgba, g, cv.COLOR_RGBA2GRAY);
+      var W = g.cols, H = g.rows;
+
+      // Estimate lighting at reduced resolution; the page itself remains full resolution.
+      var bs = Math.min(1, 1000 / Math.max(W, H));
+      var small = keep(new cv.Mat());
+      cv.resize(g, small, new cv.Size(Math.max(1, Math.round(W * bs)), Math.max(1, Math.round(H * bs))), 0, 0, cv.INTER_AREA);
+      var k = odd(Math.max(15, Math.max(small.rows, small.cols) / 12));
+      var kernel = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(k, k)));
+      var bgSmall = keep(new cv.Mat());
+      cv.morphologyEx(small, bgSmall, cv.MORPH_CLOSE, kernel);
+      cv.GaussianBlur(bgSmall, bgSmall, new cv.Size(0, 0), Math.max(2, k / 5), 0, cv.BORDER_REPLICATE);
+      var bg = keep(new cv.Mat());
+      cv.resize(bgSmall, bg, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR);
+      var norm = keep(new cv.Mat());
+      cv.divide(g, bg, norm, 255);
+
+      // Gentle unsharp mask.
+      var blur = keep(new cv.Mat());
+      cv.GaussianBlur(norm, blur, new cv.Size(0, 0), Math.max(0.8, Math.max(W, H) / 2300), 0, cv.BORDER_REPLICATE);
+
+      var nd = norm.data, bd = blur.data;
+      var hist = new Uint32Array(256), count = 0;
+      for (var i = 0; i < nd.length; i += 3) { hist[nd[i]]++; count++; }
+      function percentile(p) {
+        var c = 0;
+        for (var v = 0; v < 256; v++) { c += hist[v]; if (c >= count * p) return v; }
+        return 255;
+      }
+      var black = Math.max(20, Math.min(100, percentile(0.015)));
+      var white = Math.max(225, Math.min(245, percentile(0.90) - 10));
+      var lut = new Uint8Array(256);
+      for (i = 0; i < 256; i++) {
+        var t = Math.max(0, Math.min(1, (i - black) / (white - black)));
+        // Darken ink, retain intermediate tones, and fade faint paper noise to white.
+        var v = Math.pow(t, 1.55);
+        if (t > 0.82) {
+          var u = (t - 0.82) / 0.18;
+          v = v + (1 - v) * u * u * (3 - 2 * u);
+        }
+        lut[i] = Math.round(255 * v);
+      }
+      var out = new Uint8ClampedArray(W * H * 4);
+      for (i = 0; i < nd.length; i++) {
+        var v0 = nd[i], delta = v0 - bd[i];
+        var sharp = Math.abs(delta) >= 2 ? v0 + 0.55 * delta : v0;
+        sharp = sharp < 0 ? 0 : sharp > 255 ? 255 : Math.round(sharp);
+        var val = lut[sharp], j = i * 4;
+        out[j] = val; out[j + 1] = val; out[j + 2] = val; out[j + 3] = 255;
+      }
+      canvas.getContext('2d').putImageData(new ImageData(out, W, H), 0, 0);
+      return canvas;
+    } finally {
+      mats.forEach(function (m) { try { m.delete(); } catch (e) {} });
+    }
+  }
+
+  // filter: 'scan' (enhanced document), 'gray', 'color', 'bw' (strict black and white)
   function applyFilter(cv, canvas, filter) {
     if (filter === 'color') return canvas;
+    if (filter !== 'gray' && filter !== 'bw') return enhancedDocument(cv, canvas);
     var mats = [];
     try {
       var rgba = cv.imread(canvas); mats.push(rgba);

@@ -1,13 +1,15 @@
 {
-  "name": "קרדקס תרופות",
+  "id": "./",
+  "name": "קרדקס תרופות - אופק",
   "short_name": "קרדקס תרופות",
   "lang": "he",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#e3e6e5",
+  "background_color": "#0B5A4A",
   "theme_color": "#0B5A4A",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "./icon-192.png",

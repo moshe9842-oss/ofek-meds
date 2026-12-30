@@ -217,6 +217,7 @@ function initGis() {
 }
 
 function renderSignIn(errorMessage) {
+  if (typeof clearPrivateOutput === 'function') clearPrivateOutput();
   app.classList.remove('ui-color', 'ui-log');
   var notConfigured = !isConfigured();
   app.innerHTML =
@@ -444,56 +445,19 @@ function coverPage(h) {
 }
 
 // ------------------------------------------------------------ direct printing
-// Open the window synchronously in the click handler so the browser treats it as
-// a user action. The original screen and its form state remain unchanged.
-function waitForPrintAssets(win) {
-  var doc = win.document;
-  return new Promise(function (resolve) {
-    var finished = false;
-    var timer;
-    function done() {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      resolve();
-    }
-    // A network failure must not prevent printing indefinitely.
-    timer = setTimeout(done, 8000);
-    try {
-      var links = Array.prototype.map.call(doc.querySelectorAll('link[rel="stylesheet"]'), function (link) {
-        if (link.sheet) return Promise.resolve();
-        return new Promise(function (loaded) {
-          link.addEventListener('load', loaded, { once: true });
-          link.addEventListener('error', loaded, { once: true });
-        });
-      });
-      var images = Array.prototype.map.call(doc.images, function (img) {
-        if (img.complete) return Promise.resolve();
-        return new Promise(function (loaded) {
-          img.addEventListener('load', loaded, { once: true });
-          img.addEventListener('error', loaded, { once: true });
-        });
-      });
-      Promise.all(links.concat(images)).then(function () {
-        if (!doc.fonts) return;
-        var fonts = [];
-        if (doc.fonts.load) {
-          ['400', '500', '700'].forEach(function (weight) {
-            fonts.push(doc.fonts.load(weight + " 16px 'David Libre'", doc.body.textContent || 'א').catch(function () {}));
-          });
-        }
-        return Promise.all(fonts).then(function () { return doc.fonts.ready; });
-      }).then(done, done);
-    } catch (e) { done(); }
-  });
-}
-
+// Print within the current document; keep the original screen and form state.
 var fallbackPrintContent = null;
+
+function isIOS() {
+  var ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh|Mac OS X/.test(ua) && navigator.maxTouchPoints > 1);
+}
 
 function clearFallbackPrint() {
   var old = document.getElementById('direct-print-fallback');
   if (old) old.remove();
   document.body.classList.remove('direct-fallback-active');
+  document.body.removeAttribute('data-fallback-finished');
   fallbackPrintContent = null;
 }
 
@@ -508,78 +472,269 @@ function printInCurrentFrame(pages) {
   try {
     window.print();
   } catch (e) {
-    toast('לא ניתן לפתוח את חלון ההדפסה', true);
+    toast('לא ניתן לפתוח את חלון ההדפסה. אפשר להשתמש בכפתור שיתוף PDF.', true);
   }
 }
 
-function printDirect(p) {
-  var win = null;
-  try { win = window.open('', '_blank'); } catch (e) { win = null; }
+function filePart(value) {
+  return String(value == null ? '' : value)
+    .replace(/\//g, '.')
+    .replace(/[\\:*?"<>|\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.]+|[\s.]+$/g, '');
+}
 
+function pdfFileName(p) {
+  var h = house(p.houseId);
+  var name = h ? h.name : '';
+  var date = h ? h.date : '';
+  var prefix = 'קרדקס';
+  if (p.kind === 'resident') {
+    var r = resident(p.houseId, p.residentId);
+    name = r ? r.name : '';
+    date = r ? r.date : date;
+  } else if (p.kind === 'psych') {
+    prefix = 'ביקור פסיכיאטר';
+    var selected = h ? h.residents.filter(function (r) { return p.ids.indexOf(r.id) >= 0 && !r.removed; }) : [];
+    if (selected.length === 1) name = selected[0].name;
+    date = S.psych && S.psych.date || '';
+  }
+  return [prefix, filePart(name), filePart(date)].filter(Boolean).join(' - ') + '.pdf';
+}
+
+function capturePrintContent(p) {
+  // Read unsaved, in-memory description fields without changing stored data.
+  if (p.kind === 'psych' && S.psych) {
+    Array.prototype.forEach.call(document.querySelectorAll('textarea[data-psych-desc]'), function (area) {
+      var id = area.getAttribute('data-psych-desc');
+      if (p.ids.indexOf(id) >= 0 && (S.view === 'psychSetup' || S.view === 'print')) {
+        psychDescriptions[id] = area.value;
+      }
+    });
+  }
+  return printPages(p);
+}
+
+function printablePages(html) {
   var holder = document.createElement('div');
-  holder.innerHTML = printPages(p);
-  var pages = Array.prototype.map.call(holder.querySelectorAll('section.page'), function (page) {
+  holder.innerHTML = html;
+  return Array.prototype.map.call(holder.querySelectorAll('section.page'), function (page) {
     Array.prototype.forEach.call(page.querySelectorAll('.noprint'), function (el) { el.remove(); });
     return '<div class="sheet-frame">' + page.outerHTML + '</div>';
   }).join('');
+}
+
+function printDirect(p) {
+  var html = capturePrintContent(p);
+  var pages = printablePages(html);
   if (!pages) {
-    if (win) { try { win.close(); } catch (e) {} }
     toast('אין דפים להדפסה', true);
     return;
   }
-
-  if (!win) {
-    clearFallbackPrint();
-    printInCurrentFrame(pages);
+  // Keep the psychiatrist form available for review inside the same window.
+  if (p.kind === 'psych' && S.view === 'psychSetup') {
+    S.print = clone(p);
+    S.view = 'print';
+    render();
+  }
+  if (isIOS()) {
+    createAndSharePdf(p, html, true);
     return;
   }
+  // Call directly from the user's click; no popup and no asynchronous delay.
+  printInCurrentFrame(pages);
+}
 
-  try {
-    var resources = '';
-    Array.prototype.forEach.call(document.querySelectorAll('style, link[rel="stylesheet"]'), function (el) {
-      if (el.tagName === 'STYLE') {
-        resources += '<style>' + el.textContent + '<' + '/style>';
-      } else {
-        resources += '<link rel="stylesheet" href="' + esc(el.href) + '">';
-      }
-    });
-    var html = '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      '<title>' + esc(document.title) + '</title>' + resources + '</head>' +
-      '<body class="direct-print-window">' +
-      '<div class="bar noprint"><button type="button" class="btn primary" id="printAgain">הדפסה</button>' +
-      '<button type="button" class="btn" id="closePrint">סגירה</button></div>' +
-      '<div id="app">' + pages + '</div></body></html>';
-    var doc = win.document;
-    doc.open();
-    doc.write(html);
-    doc.close();
-    doc.getElementById('printAgain').addEventListener('click', function () { win.focus(); win.print(); });
-    doc.getElementById('closePrint').addEventListener('click', function () { win.close(); });
-  } catch (e) {
-    try { win.close(); } catch (ignore) {}
-    printInCurrentFrame(pages);
-    return;
+var pdfJob = null;
+var pdfObjectUrls = [];
+
+function closePdfDialog() {
+  var d = document.getElementById('pdf-dialog');
+  if (d) d.remove();
+  if (pdfJob) {
+    pdfJob.cancelled = true;
+    pdfJob.file = null;
+    pdfJob = null;
   }
+}
 
+function clearPrivateOutput() {
+  closePdfDialog();
   clearFallbackPrint();
-  waitForPrintAssets(win).then(function () {
-    if (win.closed) return;
-    try {
-      win.focus();
-      win.print();
-    } catch (e) {
-      // The separate window still contains the document and its print button.
-      toast('לא ניתן לפתוח אוטומטית את ההדפסה. אפשר להדפיס מהחלון שנפתח.', true);
+  Array.prototype.forEach.call(document.querySelectorAll('#pdf-stage'), function (el) { el.remove(); });
+  pdfObjectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+  pdfObjectUrls = [];
+}
+
+function downloadPdf(file) {
+  var url = URL.createObjectURL(file);
+  pdfObjectUrls.push(url);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+    pdfObjectUrls = pdfObjectUrls.filter(function (u) { return u !== url; });
+  }, 60000);
+}
+
+function canSharePdf(file) {
+  try {
+    return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+  } catch (e) { return false; }
+}
+
+function showPdfReady(job) {
+  if (pdfJob !== job || job.cancelled) return;
+  var d = job.dialog;
+  var sharing = canSharePdf(job.file);
+  d.querySelector('.pdf-message').textContent = job.printing ?
+    'קובץ ה-PDF מוכן. לחצו על הדפסה / שמירה ובחרו "הדפסה" בתפריט של המכשיר.' :
+    'קובץ ה-PDF מוכן לשיתוף.';
+  var actions = d.querySelector('.pdf-actions');
+  var button = actions.querySelector('.pdf-ready');
+  if (!button) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn primary pdf-ready';
+    actions.insertBefore(button, actions.firstChild);
+  }
+  button.textContent = sharing ? (job.printing ? 'הדפסה / שמירה' : 'שיתוף PDF') : 'הורדת PDF';
+  button.onclick = function () {
+    if (pdfJob !== job || !job.file) return;
+    if (canSharePdf(job.file)) sharePdfFile(job);
+    else {
+      downloadPdf(job.file);
+      closePdfDialog();
+    }
+  };
+}
+
+function sharePdfFile(job) {
+  var file = job.file;
+  var promise;
+  try {
+    promise = navigator.share({ files: [file], title: file.name.replace(/\.pdf$/i, '') });
+  } catch (e) {
+    promise = Promise.reject(e);
+  }
+  Promise.resolve(promise).then(function () {
+    if (pdfJob === job) closePdfDialog();
+  }, function (err) {
+    if (pdfJob !== job || job.cancelled) return;
+    if (err && err.name === 'AbortError') {
+      // Cancelling the share sheet must not download or send the file.
+      closePdfDialog();
+      return;
+    }
+    if (err && err.name === 'NotAllowedError') {
+      showPdfReady(job);
+      return;
+    }
+    if (!job.printing) {
+      downloadPdf(file);
+      closePdfDialog();
+    } else {
+      showPdfReady(job);
     }
   });
 }
 
-// Clear a fallback copy only after the browser finishes printing and the user
+function createAndSharePdf(p, html, printing) {
+  if (pdfJob) return;
+  html = html || capturePrintContent(p);
+  if (!html) { toast('אין דפים להפקה', true); return; }
+
+  var dialog = document.createElement('div');
+  dialog.id = 'pdf-dialog';
+  dialog.className = 'pdf-dialog noprint';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', printing ? 'הדפסה' : 'שיתוף PDF');
+  dialog.innerHTML = '<div class="pdf-dialog-panel"><div class="pdf-message" role="status">מכין קובץ PDF…</div>' +
+    '<div class="pdf-filename" dir="auto"></div><div class="pdf-actions"><button type="button" class="btn pdf-close">סגירה</button></div></div>';
+  document.body.appendChild(dialog);
+  var name = pdfFileName(p);
+  dialog.querySelector('.pdf-filename').textContent = name;
+  var job = { dialog: dialog, file: null, cancelled: false, printing: !!printing };
+  pdfJob = job;
+  dialog.querySelector('.pdf-close').onclick = closePdfDialog;
+  dialog.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closePdfDialog();
+  });
+
+  Promise.resolve().then(function () {
+    if (!window.OFEK_PDF) throw new Error('רכיב ההדפסה לא נטען');
+    return window.OFEK_PDF.generate(html, name, {
+      cancelled: function () { return job.cancelled; },
+      progress: function (n) {
+        if (!job.cancelled) dialog.querySelector('.pdf-message').textContent = 'מכין קובץ PDF… עמוד ' + n;
+      }
+    });
+  }).then(function (file) {
+    if (job.cancelled || pdfJob !== job) return;
+    job.file = file;
+    if (canSharePdf(file)) {
+      if (navigator.userActivation && !navigator.userActivation.isActive) {
+        showPdfReady(job);
+      } else {
+        showPdfReady(job);
+        sharePdfFile(job);
+      }
+    } else if (printing) {
+      downloadPdf(file);
+      dialog.querySelector('.pdf-message').textContent = 'קובץ ה-PDF הורד. פתחו אותו כדי להדפיס.';
+      showPdfDownloadFallback(job);
+    } else {
+      downloadPdf(file);
+      closePdfDialog();
+    }
+  }).catch(function (err) {
+    if (job.cancelled || pdfJob !== job || (err && err.name === 'AbortError')) return;
+    dialog.querySelector('.pdf-message').textContent = 'לא ניתן ליצור PDF: ' + (err && err.message || 'שגיאה');
+    if (printing) {
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn primary';
+      retry.textContent = 'ניסיון הדפסה בדפדפן';
+      retry.onclick = function () {
+        closePdfDialog();
+        printInCurrentFrame(printablePages(html));
+      };
+      dialog.querySelector('.pdf-actions').insertBefore(retry, dialog.querySelector('.pdf-actions').firstChild);
+    }
+  });
+}
+
+function showPdfDownloadFallback(job) {
+  var button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn primary';
+  button.textContent = 'הורדת PDF';
+  button.onclick = function () { if (job.file) downloadPdf(job.file); };
+  job.dialog.querySelector('.pdf-actions').prepend(button);
+}
+
+function shareCurrentPdf(kind) {
+  if (kind === 'resident') {
+    createAndSharePdf({ kind: 'resident', houseId: S.houseId, residentId: S.residentId }, null, false);
+  } else if (S.view === 'print' && S.print) {
+    createAndSharePdf(clone(S.print), null, false);
+  } else {
+    syncPsychForm();
+    if (!S.psych.ids.length) { toast('לא נבחרו דיירים', true); return; }
+    createAndSharePdf({ kind: 'psych', houseId: S.houseId, ids: S.psych.ids.slice() }, null, false);
+  }
+}
+
+// Clear a print copy only after the browser finishes printing and the user
 // interacts again, so a later Ctrl+P prints the current screen.
 function clearFinishedFallback(e) {
   if (document.body.getAttribute('data-fallback-finished') === '1') {
-    document.body.removeAttribute('data-fallback-finished');
     clearFallbackPrint();
   }
 }
@@ -588,9 +743,22 @@ window.addEventListener('afterprint', function () {
 });
 document.addEventListener('pointerdown', clearFinishedFallback, true);
 document.addEventListener('click', function (e) {
-  // Keyboard activation may generate a click without a preceding pointer event.
   if (document.body.getAttribute('data-fallback-finished') === '1') clearFinishedFallback(e);
 }, true);
+
+function preloadPrintAssets() {
+  if (document.fonts && document.fonts.load) {
+    [400, 500, 700].forEach(function (w) {
+      document.fonts.load(w + " 16px 'David Libre'", 'אבג ABC 012').catch(function () {});
+    });
+  }
+  Object.keys(LOGO_KEYS).forEach(function (k) {
+    var im = new Image();
+    im.src = logo(k);
+  });
+  if (isIOS() && window.OFEK_PDF) window.OFEK_PDF.preload();
+}
+setTimeout(preloadPrintAssets, 0);
 
 // ------------------------------------------------------------ views
 function bar(inner) { return '<div class="bar noprint">' + inner + '</div>'; }
@@ -658,6 +826,7 @@ function renderResident() {
     out = bar('<button class="btn" data-act="house" data-k="' + esc(h.id) + '">→ ' + esc(h.name) + '</button><b>' + esc(r.name) + '</b><span class="sp"></span>' +
       (S.canEdit ? '<button class="btn primary" data-act="edit">עריכה</button>' : '<span class="status">צפייה בלבד</span>') +
       '<button class="btn" data-act="printResident">הדפסה</button>' +
+      '<button class="btn" data-act="shareResident">שיתוף PDF</button>' +
       '<button class="btn" data-act="reload">רענון</button>');
   }
   out += cardexPage(h, r, false);
@@ -679,6 +848,13 @@ function printPages(p) {
     h2.residents.filter(function (r) { return p.ids.indexOf(r.id) >= 0 && !r.removed; }).forEach(function (r) { out += cardexPage(h2, r, true); });
   }
   return out;
+}
+
+function renderPsychPreview() {
+  var p = S.print;
+  return bar('<button class="btn primary" data-act="printAgain">הדפסה</button>' +
+    '<button class="btn" data-act="sharePsych">שיתוף PDF</button>' +
+    '<button class="btn" data-act="closePrint">סגירה</button>') + printPages(p);
 }
 
 function renderPsychSetup() {
@@ -709,7 +885,7 @@ function renderPsychSetup() {
       '<textarea class="status-textarea" id="psych-desc-' + esc(r.id) + '" dir="rtl" rows="3" data-psych-desc="' + esc(r.id) + '" placeholder="כתיבת תיאור המצב">' +
       escDesc(psychDescriptions[r.id] || '') + '</textarea></div>';
   });
-  out += '<button class="btn primary psych-make" data-act="psychMake">הפקה/הדפסה</button></div>';
+  out += '<div class="psych-actions"><button class="btn primary psych-make" data-act="psychMake">הפקה/הדפסה</button><button class="btn psych-make" data-act="sharePsych">שיתוף PDF</button></div></div>';
   return out;
 }
 
@@ -772,10 +948,12 @@ function renderLog(rows) {
 
 function render() {
   if (!S.data) return;
+  if (document.body.getAttribute('data-fallback-finished') === '1') clearFallbackPrint();
   if (S.view === 'home') app.innerHTML = renderHome();
   else if (S.view === 'house') app.innerHTML = renderHouse();
   else if (S.view === 'resident') app.innerHTML = renderResident();
   else if (S.view === 'psychSetup') app.innerHTML = renderPsychSetup();
+  else if (S.view === 'print' && S.print) app.innerHTML = renderPsychPreview();
   prepareSheets();
   decorateNavigation();
   window.scrollTo(0, 0);
@@ -1190,6 +1368,16 @@ app.addEventListener('click', function (e) {
       syncPsychForm();
       if (!S.psych.ids.length) { toast('לא נבחרו דיירים', true); break; }
       printDirect({ kind: 'psych', houseId: S.houseId, ids: S.psych.ids.slice() }); break;
+    case 'shareResident': shareCurrentPdf('resident'); break;
+    case 'sharePsych': shareCurrentPdf('psych'); break;
+    case 'printAgain': if (S.print) printDirect(clone(S.print)); break;
+    case 'closePrint':
+      clearFallbackPrint();
+      if (S.print) S.houseId = S.print.houseId;
+      S.print = null;
+      S.view = 'psychSetup';
+      render();
+      break;
     case 'addResident': openAddResident(); break;
     case 'log':
       if (!leaveOk()) break;

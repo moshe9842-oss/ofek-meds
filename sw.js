@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v1';
+const SHELL_CACHE = 'ofek-meds-shell-v2';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,6 +10,20 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
+  './styles.css?v=2',
+  './pdf.js?v=2',
+  './app.js?v=2',
+  './pdf.js',
+  './fonts/david-libre-hebrew-400-normal.woff2',
+  './fonts/david-libre-hebrew-500-normal.woff2',
+  './fonts/david-libre-hebrew-700-normal.woff2',
+  './fonts/david-libre-latin-400-normal.woff2',
+  './fonts/david-libre-latin-500-normal.woff2',
+  './fonts/david-libre-latin-700-normal.woff2',
+  './fonts/david-libre-latin-ext-400-normal.woff2',
+  './fonts/david-libre-latin-ext-500-normal.woff2',
+  './fonts/david-libre-latin-ext-700-normal.woff2',
+
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
@@ -24,7 +38,7 @@ const SHELL_FILES = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_FILES))
+      .then((cache) => cache.addAll(SHELL_FILES.map((file) => new Request(file, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

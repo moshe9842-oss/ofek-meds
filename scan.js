@@ -216,43 +216,518 @@
     }
   }
 
-  // Returns { corners: [TL, TR, BR, BL] in source-canvas pixels, detected: boolean }.
+  // ------------------------------------------------------------ multi-strategy detection
+  var AUTO_CONFIDENCE = 0.72;
+
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+  // Approximate a convex hull by a large inscribed quadrilateral.
+  function largestInscribedQuad(points) {
+    if (points.length < 4) return null;
+    var p = points;
+    if (p.length > 80) {
+      p = [];
+      for (var i = 0; i < 80; i++) p.push(points[Math.floor(i * points.length / 80)]);
+    }
+    function extreme(fn) {
+      var bi = 0, bv = -Infinity;
+      p.forEach(function (q, i) { var v = fn(q); if (v > bv) { bv = v; bi = i; } });
+      return bi;
+    }
+    var idx = [extreme(function (q) { return -q.x - q.y; }), extreme(function (q) { return q.x - q.y; }),
+               extreme(function (q) { return q.x + q.y; }), extreme(function (q) { return -q.x + q.y; })];
+    var area = polygonArea(idx.map(function (i) { return p[i]; }));
+    for (var it = 0; it < 3; it++) {
+      var changed = false;
+      for (var k = 0; k < 4; k++) {
+        for (var j = 0; j < p.length; j++) {
+          var q = idx.map(function (v, z) { return p[z === k ? j : v]; });
+          q = orderCorners(q);
+          var a = polygonArea(q);
+          if (a > area + 0.01) { area = a; idx[k] = j; changed = true; }
+        }
+      }
+      if (!changed) break;
+    }
+    return orderCorners(idx.map(function (i) { return { x: p[i].x, y: p[i].y }; }));
+  }
+
+  // Returns { corners: [TL, TR, BR, BL] in source-canvas pixels, detected, confidence }.
   async function detect(src) {
-    var fallback = { corners: insetRect(src.width, src.height), detected: false };
+    var fallback = { corners: insetRect(src.width, src.height), detected: false, confidence: 0 };
     var cv;
     try { cv = (await loadOpenCv()).cv; } catch (e) { return fallback; }
     var scale = Math.min(1, DETECT_LONG / Math.max(src.width, src.height));
-    var small = makeCanvas(Math.max(1, Math.round(src.width * scale)), Math.max(1, Math.round(src.height * scale)));
-    small.getContext('2d').drawImage(src, 0, 0, small.width, small.height);
+    var W = Math.max(1, Math.round(src.width * scale)), H = Math.max(1, Math.round(src.height * scale));
+    var small = makeCanvas(W, H);
+    small.getContext('2d').drawImage(src, 0, 0, W, H);
     var mats = [];
     function keep(m) { mats.push(m); return m; }
+    function mat() { return keep(new cv.Mat()); }
     try {
       var rgba = keep(cv.imread(small));
-      var gray = keep(new cv.Mat());
+      var rgb = mat();
+      cv.GaussianBlur(rgba, rgba, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+      cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+      var pix = rgba.data.slice();
+      var gray = mat(), lab = mat(), light = mat(), neutral = mat(), value = mat();
       cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
-      cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
-      var area = small.width * small.height;
-      var k = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(7, 7)));
-      // 1) The paper is brighter than the background.
-      var th = keep(new cv.Mat());
-      cv.threshold(gray, th, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
-      cv.morphologyEx(th, th, cv.MORPH_CLOSE, k);
-      cv.morphologyEx(th, th, cv.MORPH_OPEN, k);
-      var found = quadsFromMask(cv, th, area);
-      var mask = th;
-      if (!found.length) {
-        // 2) Edges.
-        var edges = keep(new cv.Mat());
-        cv.Canny(gray, edges, 50, 150);
-        var k5 = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5)));
-        cv.dilate(edges, edges, k5);
-        found = quadsFromMask(cv, edges, area);
-        mask = edges;
+      cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab);
+      light.create(H, W, cv.CV_8UC1);
+      neutral.create(H, W, cv.CV_8UC1);
+      value.create(H, W, cv.CV_8UC1);
+      var ld = light.data, nd = neutral.data, vd = value.data, labd = lab.data;
+
+      // Neutral, bright pixels are characteristic of white paper; wood is warm and saturated.
+      var nf = new Uint8Array(W * H);
+      for (var i = 0; i < W * H; i++) {
+        var r = pix[i * 4], g = pix[i * 4 + 1], b = pix[i * 4 + 2];
+        nf[i] = Math.round(0.55 * gray.data[i] + 0.45 * Math.min(r, g, b));
+        ld[i] = labd[i * 3];
+        nd[i] = nf[i];
+        vd[i] = Math.max(r, g, b);
       }
-      if (!found.length) return fallback;
-      var q = refineQuad(cv, mask, found[0].q) || found[0].q;
-      var fx = src.width / small.width, fy = src.height / small.height;
-      return { corners: q.map(function (p) { return { x: p.x * fx, y: p.y * fy }; }), detected: true };
+
+      var area = W * H;
+      var candidates = [], lines = [];
+      var unit = Math.max(W, H) / 800;
+
+      function addQuad(q, method) {
+        if (!q || q.length !== 4) return;
+        q = orderCorners(q);
+        if (!isConvexQuad(q)) return;
+        for (var i = 0; i < 4; i++) {
+          if (q[i].x < -4 || q[i].y < -4 || q[i].x > W + 3 || q[i].y > H + 3) return;
+        }
+        if (polygonArea(q) < area * 0.08) return;
+        for (var j = 0; j < candidates.length; j++) {
+          var same = true;
+          for (var k = 0; k < 4; k++) {
+            if (Math.hypot(candidates[j].q[k].x - q[k].x, candidates[j].q[k].y - q[k].y) > 3) { same = false; break; }
+          }
+          if (same) return;
+        }
+        candidates.push({ q: q, method: method });
+      }
+
+      function pointsOf(c) {
+        var a = c.data32S, out = [];
+        for (var i = 0; i < a.length; i += 2) out.push({ x: a[i], y: a[i + 1] });
+        return out;
+      }
+
+      function collect(mask, method, all) {
+        var contours = new cv.MatVector(), hierarchy = new cv.Mat(), list = [];
+        try {
+          cv.findContours(mask, contours, hierarchy, all ? cv.RETR_LIST : cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+          for (var i = 0; i < contours.size(); i++) {
+            var c = contours.get(i), a = cv.contourArea(c);
+            if (a >= area * 0.08) list.push({ c: c, a: a }); else c.delete();
+          }
+          list.sort(function (p, q) { return q.a - p.a; });
+          list.slice(0, 6).forEach(function (item) {
+            var c = item.c, hull = new cv.Mat();
+            try {
+              cv.convexHull(c, hull, false, true);
+              var peri = cv.arcLength(hull, true), hullArea = cv.contourArea(hull);
+              var eps = [0.01, 0.015, 0.02, 0.03, 0.04, 0.055, 0.075];
+              var found4 = false;
+              for (var e = 0; e < eps.length; e++) {
+                var ap = new cv.Mat();
+                try {
+                  cv.approxPolyDP(hull, ap, eps[e] * peri, true);
+                  if (ap.rows === 4 && cv.isContourConvex(ap)) {
+                    addQuad(pointsOf(ap), method);
+                    found4 = true;
+                    break;
+                  }
+                } finally { ap.delete(); }
+              }
+              if (!found4 || item.a < 0.94 * hullArea) {
+                var reduced = new cv.Mat();
+                try {
+                  cv.approxPolyDP(hull, reduced, 0.006 * peri, true);
+                  var big = largestInscribedQuad(pointsOf(reduced));
+                  if (big && polygonArea(big) > 0.65 * item.a) addQuad(big, method);
+                } finally { reduced.delete(); }
+              }
+              if (!found4 && item.a > 0.75 * hullArea) {
+                var rr = cv.minAreaRect(hull), ang = rr.angle * Math.PI / 180;
+                var cs = Math.cos(ang), sn = Math.sin(ang), hw = rr.size.width / 2, hh = rr.size.height / 2;
+                var box = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(function (v) {
+                  return {
+                    x: Math.max(0, Math.min(W - 1, rr.center.x + v[0] * cs - v[1] * sn)),
+                    y: Math.max(0, Math.min(H - 1, rr.center.y + v[0] * sn + v[1] * cs))
+                  };
+                });
+                addQuad(box, method + '-rect');
+              }
+            } finally { hull.delete(); }
+          });
+        } finally {
+          list.forEach(function (item) { item.c.delete(); });
+          contours.delete(); hierarchy.delete();
+        }
+      }
+
+      var k3 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3)));
+      var k5 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5)));
+      var k7 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(7, 7)));
+
+      function segmented(channel, method, otsuExtra) {
+        var m = new cv.Mat();
+        try {
+          var thr = cv.threshold(channel, m, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+          var th = typeof thr === 'number' ? thr : thr.threshold;
+          var thresholds = [null];
+          if (otsuExtra) {
+            // Additional thresholds separate paper from bright reflections on the table.
+            otsuExtra.forEach(function (f) { thresholds.push(th + (255 - th) * f); });
+          }
+          thresholds.forEach(function (t) {
+            if (t !== null) {
+              var cur = t;
+              // Keep adaptive thresholds meaningful: never exceed a high percentile of the image.
+              if (cur > highNeutral) cur = (th + highNeutral) / 2;
+              cv.threshold(channel, m, cur, 255, cv.THRESH_BINARY);
+            } else cv.threshold(channel, m, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+            cv.morphologyEx(m, m, cv.MORPH_CLOSE, k5);
+            cv.morphologyEx(m, m, cv.MORPH_OPEN, k3);
+            collect(m, method, false);
+          });
+        } finally { m.delete(); }
+      }
+
+      var hist = new Uint32Array(256);
+      for (i = 0; i < nf.length; i++) hist[nf[i]]++;
+      var cum = 0, highNeutral = 255;
+      for (i = 0; i < 256; i++) { cum += hist[i]; if (cum >= area * 0.92) { highNeutral = i; break; } }
+
+      segmented(light, 'light', null);
+      segmented(neutral, 'neutral', [-0.35, 0.18, 0.35, 0.52]);
+      segmented(value, 'value', null);
+
+      // Color-relative segmentation: normalize brightness locally to tolerate shadows.
+      var local = mat();
+      var ck = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(31, 31)));
+      cv.dilate(neutral, local, ck);
+      cv.GaussianBlur(local, local, new cv.Size(31, 31), 0, 0, cv.BORDER_DEFAULT);
+      var relative = mat();
+      cv.divide(neutral, local, relative, 255);
+      segmented(relative, 'relative', null);
+
+      var adaptive = new cv.Mat();
+      try {
+        cv.adaptiveThreshold(neutral, adaptive, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 101, -3);
+        // Suppress dark background that adaptive thresholding can mark as foreground.
+        var ad = adaptive.data;
+        var cutoff = highNeutral * 0.45;
+        for (i = 0; i < area; i++) if (nf[i] < cutoff) ad[i] = 0;
+        cv.morphologyEx(adaptive, adaptive, cv.MORPH_CLOSE, k5);
+        cv.morphologyEx(adaptive, adaptive, cv.MORPH_OPEN, k3);
+        collect(adaptive, 'adaptive', false);
+      } finally { adaptive.delete(); }
+
+      var edgeUnion = mat();
+      [[20, 60, gray], [40, 120, neutral], [70, 180, light]].forEach(function (t, ti) {
+        var e = new cv.Mat(), closed = new cv.Mat();
+        try {
+          cv.Canny(t[2], e, t[0], t[1]);
+          if (ti === 0) e.copyTo(edgeUnion); else cv.bitwise_or(edgeUnion, e, edgeUnion);
+          cv.dilate(e, closed, ti === 0 ? k3 : k5);
+          collect(closed, 'canny', true);
+        } finally { e.delete(); closed.delete(); }
+      });
+
+      // Long straight edges can still define the page when segmentation merges it with the background.
+      function addLine(l) {
+        for (var j = 0; j < lines.length; j++) {
+          var o = lines[j];
+          var cross = Math.abs(o.dx * l.dy - o.dy * l.dx);
+          var d1 = Math.abs((l.px - o.px) * o.dy - (l.py - o.py) * o.dx);
+          if (cross < 0.07 && d1 < 7 * Math.max(0.6, unit)) {
+            o.weight += l.weight;
+            return;
+          }
+        }
+        lines.push(l);
+      }
+      var hough = new cv.Mat();
+      try {
+        cv.HoughLinesP(edgeUnion, hough, 1, Math.PI / 360, 45, Math.min(W, H) * 0.18, 12);
+        var segs = [];
+        for (i = 0; i < hough.rows; i++) {
+          var d = hough.data32S, o = i * 4;
+          var dx = d[o + 2] - d[o], dy = d[o + 3] - d[o + 1], len = Math.hypot(dx, dy);
+          if (len > 0) segs.push({ px: (d[o] + d[o + 2]) / 2, py: (d[o + 1] + d[o + 3]) / 2, dx: dx / len, dy: dy / len, weight: len });
+        }
+        segs.sort(function (a, b) { return b.weight - a.weight; });
+        segs.forEach(addLine);
+      } finally { hough.delete(); }
+      lines.sort(function (a, b) { return b.weight - a.weight; });
+
+      function lineOf(a, b) {
+        var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+        return { px: a.x, py: a.y, dx: dx / len, dy: dy / len };
+      }
+      function quadFromLines(ls) {
+        var q = [];
+        for (var j = 0; j < 4; j++) {
+          var p = intersectLines(ls[(j + 3) % 4], ls[j]);
+          if (!p || !isFinite(p.x) || !isFinite(p.y)) return null;
+          q.push(p);
+        }
+        // Reject hourglass intersections: preserve the cyclic order.
+        if (!isConvexQuad(q)) return null;
+        var ordered = orderCorners(q);
+        return ordered;
+      }
+
+      var hl = lines.slice(0, 18);
+      // Build quadrilaterals from pairs of approximately opposite lines.
+      var pairs = [];
+      for (var a1 = 0; a1 < hl.length; a1++) {
+        for (var a2 = a1 + 1; a2 < hl.length; a2++) {
+          var l1 = hl[a1], l2 = hl[a2];
+          var cr = Math.abs(l1.dx * l2.dy - l1.dy * l2.dx);
+          var sep = Math.abs((l2.px - l1.px) * l1.dy - (l2.py - l1.py) * l1.dx);
+          if (cr < 0.5 && sep > Math.min(W, H) * 0.2) pairs.push([a1, a2]);
+        }
+      }
+      var combos = 0;
+      for (var p1 = 0; p1 < pairs.length && combos < 600; p1++) {
+        for (var p2 = p1 + 1; p2 < pairs.length && combos < 600; p2++) {
+          var A = pairs[p1], B = pairs[p2];
+          if (A[0] === B[0] || A[0] === B[1] || A[1] === B[0] || A[1] === B[1]) continue;
+          var u = hl[A[0]], v = hl[B[0]];
+          if (Math.abs(u.dx * v.dy - u.dy * v.dx) < 0.65) continue;
+          combos++;
+          var qq = [intersectLines(hl[A[0]], hl[B[0]]), intersectLines(hl[A[0]], hl[B[1]]),
+                    intersectLines(hl[A[1]], hl[B[1]]), intersectLines(hl[A[1]], hl[B[0]])];
+          if (qq.every(function (p) { return p && isFinite(p.x) && isFinite(p.y); })) addQuad(qq, 'hough');
+        }
+      }
+
+      function idx(x, y) {
+        x = Math.max(0, Math.min(W - 1, Math.round(x)));
+        y = Math.max(0, Math.min(H - 1, Math.round(y)));
+        return y * W + x;
+      }
+      function inside(x, y) { return x >= 0 && y >= 0 && x <= W - 1 && y <= H - 1; }
+      function transition(x, y, nx, ny, off) {
+        var ix = x - nx * off, iy = y - ny * off, ox = x + nx * off, oy = y + ny * off;
+        var a = idx(ix, iy), b = idx(ox, oy);
+        var signed = nf[a] - nf[b];
+        a *= 4; b *= 4;
+        var color = Math.abs(pix[a] - pix[b]) + Math.abs(pix[a + 1] - pix[b + 1]) + Math.abs(pix[a + 2] - pix[b + 2]);
+        return { signed: signed, color: color / 3 };
+      }
+
+      // Clockwise quad: outward normal of (ux, uy) is (uy, -ux).
+      function scoreQuad(q) {
+        q = orderCorners(q);
+        if (!isConvexQuad(q)) return null;
+        var qa = polygonArea(q), frac = qa / area;
+        if (frac < 0.08 || frac > 0.995) return null;
+        var angleScore = 1, sides = [], contrastSum = 0, badBorder = 0, borderSides = 0;
+        for (var j = 0; j < 4; j++) {
+          var p = q[j], prev = q[(j + 3) % 4], n = q[(j + 1) % 4];
+          if (p.x < -3 || p.y < -3 || p.x > W + 2 || p.y > H + 2) return null;
+          var ax = prev.x - p.x, ay = prev.y - p.y, bx = n.x - p.x, by = n.y - p.y;
+          var cos = (ax * bx + ay * by) / ((Math.hypot(ax, ay) * Math.hypot(bx, by)) || 1);
+          var angle = Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+          if (angle < 45 || angle > 135) return null;
+          angleScore *= 1 - Math.min(0.8, Math.pow(Math.abs(angle - 90) / 65, 2));
+        }
+        for (var s = 0; s < 4; s++) {
+          var p0 = q[s], p1s = q[(s + 1) % 4];
+          var dx = p1s.x - p0.x, dy = p1s.y - p0.y, len = Math.hypot(dx, dy);
+          if (len < Math.min(W, H) * 0.15) return null;
+          var nx = dy / len, ny = -dx / len;
+          var hits = 0, total = 0, csum = 0, borders = 0;
+          var N = 30;
+          for (var k = 0; k < N; k++) {
+            var t = 0.06 + 0.88 * (k + 0.5) / N;
+            var x = p0.x + dx * t, y = p0.y + dy * t;
+            var isBorder = x <= 3 || y <= 3 || x >= W - 4 || y >= H - 4;
+            if (isBorder && !inside(x + nx * 6, y + ny * 6)) {
+              borders++;
+              continue;
+            }
+            var best = 0, bestContrast = 0;
+            // Search a narrow band to allow for small localization errors.
+            for (var z = -1; z <= 1; z++) {
+              var xx = x + nx * z * 2, yy = y + ny * z * 2;
+              var tr = transition(xx, yy, nx, ny, 4);
+              var tr2 = transition(xx, yy, nx, ny, 9);
+              var positive = Math.max(tr.signed, tr2.signed * 0.9);
+              var val = clamp01((positive - 6) / 45);
+              // A paper edge can also be distinguished by color alone.
+              if (tr.signed > -8 && tr2.signed > -12) val = Math.max(val, clamp01((tr.color - 12) / 65) * 0.9);
+              if (z !== 0) val *= 0.94;
+              if (val > best) { best = val; bestContrast = Math.max(tr.color, tr2.color); }
+            }
+            hits += best;
+            csum += bestContrast;
+            total++;
+          }
+          if (borders > N * 0.5) {
+            borderSides++;
+            // The image boundary is acceptable only if the paper continues right up to it.
+            var paper = 0;
+            for (k = 0; k < 12; k++) {
+              var bt = 0.1 + 0.8 * k / 11;
+              var bxx = p0.x + dx * bt - nx * 8, byy = p0.y + dy * bt - ny * 8;
+              if (nf[idx(bxx, byy)] >= highNeutral * 0.65) paper++;
+            }
+            if (paper >= 11 && borders >= N * 0.85) sides.push(0.62);
+            else { sides.push(0.1); badBorder++; }
+          } else {
+            sides.push(total ? hits / total : 0);
+            contrastSum += total ? csum / total : 0;
+          }
+        }
+        var mean = 0, min = 1;
+        sides.forEach(function (v2) { mean += v2 / 4; min = Math.min(min, v2); });
+        var w1 = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y);
+        var w2 = Math.hypot(q[2].x - q[3].x, q[2].y - q[3].y);
+        var h1 = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y);
+        var h2 = Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y);
+        var ww = (w1 + w2) / 2, hh2 = (h1 + h2) / 2;
+        var ratio = Math.min(ww, hh2) / Math.max(ww, hh2);
+        var aspect = Math.exp(-Math.abs(Math.log(ratio / A4)) * 1.6);
+
+        // Compare the interior with a surrounding ring in normalized page coordinates.
+        var insideVals = [], outsideVals = [];
+        function at(u2, v3) {
+          var x = (1 - u2) * (1 - v3) * q[0].x + u2 * (1 - v3) * q[1].x + u2 * v3 * q[2].x + (1 - u2) * v3 * q[3].x;
+          var y = (1 - u2) * (1 - v3) * q[0].y + u2 * (1 - v3) * q[1].y + u2 * v3 * q[2].y + (1 - u2) * v3 * q[3].y;
+          return inside(x, y) ? nf[idx(x, y)] : null;
+        }
+        for (var gy = 0; gy < 7; gy++) for (var gx = 0; gx < 7; gx++) {
+          var iv = at(0.08 + gx * 0.84 / 6, 0.08 + gy * 0.84 / 6);
+          if (iv !== null) insideVals.push(iv);
+        }
+        for (k = 0; k < 8; k++) {
+          var tt = 0.1 + k * 0.8 / 7;
+          [[-0.06, tt], [1.06, tt], [tt, -0.06], [tt, 1.06]].forEach(function (c) {
+            var ov = at(c[0], c[1]); if (ov !== null) outsideVals.push(ov);
+          });
+        }
+        function median(a) {
+          if (!a.length) return 0;
+          a.sort(function (x1, x2) { return x1 - x2; });
+          return a[Math.floor(a.length / 2)];
+        }
+        var mi = median(insideVals), mo = median(outsideVals);
+        var contrast = outsideVals.length ? clamp01((mi - mo) / 65) : 0.3;
+        // Interior consistency: most samples inside a page should be lighter than its surroundings.
+        var consistent = insideVals.length ? insideVals.filter(function (v4) { return v4 >= mi - 65; }).length / insideVals.length : 0;
+        var areaScore = 0.55 + 0.45 * Math.sqrt(Math.min(1, frac / 0.55));
+        var edgeScore = 0.62 * mean + 0.38 * min;
+        var quality = 0.57 * edgeScore + 0.20 * contrast + 0.10 * aspect + 0.08 * angleScore + 0.05 * consistent;
+        var score = quality * areaScore;
+        if (badBorder) score *= Math.pow(0.55, badBorder);
+        if (borderSides > 1) score *= 0.85;
+        var confidence = clamp01((score - 0.25) / 0.55);
+        if (min < 0.42 || mean < 0.58 || contrast < 0.25 || badBorder) confidence = Math.min(confidence, 0.65);
+        return { q: q, score: score, confidence: confidence, sides: sides, contrast: contrast, aspect: aspect };
+      }
+
+      // Locate the strongest image transition near each side, fit lines and intersect them.
+      function refineByEdges(q) {
+        var fitted = [];
+        for (var s = 0; s < 4; s++) {
+          var a = q[s], b = q[(s + 1) % 4];
+          var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+          if (len < 5) return null;
+          var nx = dy / len, ny = -dx / len;
+          var pts = [], radius = Math.max(4, Math.min(12, len * 0.025));
+          for (var k = 0; k < 40; k++) {
+            var t = 0.10 + 0.80 * k / 39;
+            var x = a.x + dx * t, y = a.y + dy * t;
+            var best = 0, bp = null;
+            for (var z = -radius; z <= radius; z += 1) {
+              var xx = x + nx * z, yy = y + ny * z;
+              if (!inside(xx - nx * 2, yy - ny * 2) || !inside(xx + nx * 2, yy + ny * 2)) continue;
+              var tr = transition(xx, yy, nx, ny, 1.5);
+              var v = Math.max(0, tr.signed) + 0.45 * tr.color;
+              v *= 1 - 0.25 * Math.abs(z) / (radius + 1);
+              if (v > best) { best = v; bp = { x: xx, y: yy }; }
+            }
+            if (bp && best > 12) pts.push(bp);
+          }
+          if (pts.length < 12) { fitted.push(lineOf(a, b)); continue; }
+          var l = fitLineJS(cv, pts);
+          var residual = pts.filter(function (p) {
+            return Math.abs((p.x - l.px) * l.dy - (p.y - l.py) * l.dx) < 2.5;
+          });
+          if (residual.length >= 12) l = fitLineJS(cv, residual);
+          fitted.push(l);
+        }
+        var out = [];
+        for (var j = 0; j < 4; j++) {
+          var ip = intersectLines(fitted[(j + 3) % 4], fitted[j]);
+          if (!ip || !isFinite(ip.x) || !isFinite(ip.y)) return null;
+          if (Math.hypot(ip.x - q[j].x, ip.y - q[j].y) > 0.045 * Math.max(W, H)) return null;
+          out.push({ x: Math.max(0, Math.min(W - 1, ip.x)), y: Math.max(0, Math.min(H - 1, ip.y)) });
+        }
+        return isConvexQuad(out) ? orderCorners(out) : null;
+      }
+
+      var scored = [];
+      candidates.forEach(function (c) {
+        var sc = scoreQuad(c.q);
+        if (sc) { sc.method = c.method; scored.push(sc); }
+      });
+      scored.sort(function (a, b) { return b.score - a.score; });
+
+      // Recombine sides of the strongest candidates to repair a single misplaced edge.
+      var top = scored.slice(0, 10), mixed = [];
+      for (var ti = 0; ti < Math.min(4, top.length); ti++) {
+        for (var tj = 0; tj < top.length; tj++) {
+          if (ti === tj) continue;
+          for (var s = 0; s < 4; s++) {
+            if (top[ti].sides[s] > 0.85) continue;
+            var ls = [];
+            for (var ss = 0; ss < 4; ss++) {
+              var base = ss === s ? top[tj].q : top[ti].q;
+              ls.push(lineOf(base[ss], base[(ss + 1) % 4]));
+            }
+            var mq = [];
+            for (ss = 0; ss < 4; ss++) mq.push(intersectLines(ls[(ss + 3) % 4], ls[ss]));
+            if (mq.some(function (p) { return !p || !isFinite(p.x) || !isFinite(p.y); })) continue;
+            if (!isConvexQuad(mq)) continue;
+            var msc = scoreQuad(orderCorners(mq));
+            if (msc) { msc.method = 'combined'; mixed.push(msc); }
+          }
+        }
+      }
+      scored = scored.concat(mixed);
+      scored.sort(function (a, b) { return b.score - a.score; });
+      if (!scored.length) return fallback;
+
+      var bestResult = scored[0];
+      scored.slice(0, 5).forEach(function (c) {
+        var rq = refineByEdges(c.q);
+        if (!rq) return;
+        var rs = scoreQuad(rq);
+        if (rs && rs.score >= c.score - 0.015) {
+          rs.method = c.method;
+          rs.confidence = Math.max(rs.confidence, rs.score >= c.score - 0.005 ? c.confidence : rs.confidence);
+          if (rs.score + 0.008 >= bestResult.score) bestResult = rs;
+        }
+      });
+
+      if (bestResult.score < 0.42) return fallback;
+      var fx = src.width / W, fy = src.height / H;
+      return {
+        corners: bestResult.q.map(function (p) {
+          return { x: Math.max(0, Math.min(src.width, p.x * fx)), y: Math.max(0, Math.min(src.height, p.y * fy)) };
+        }),
+        detected: true,
+        confidence: Math.round(bestResult.confidence * 1000) / 1000
+      };
     } catch (e) {
       return fallback;
     } finally {
@@ -442,7 +917,7 @@
       overlay.appendChild(status);
       document.body.appendChild(overlay);
 
-      var state = { src: null, corners: null, detected: false, filter: 'scan', rotation: 0, mode: 'corners',
+      var state = { src: null, corners: null, detected: false, confidence: 0, filter: 'scan', rotation: 0, mode: 'corners',
                     closed: false, busy: false, previewUrl: null, drag: -1, viewScale: 1, ox: 0, oy: 0 };
 
       function updateFilterButtons() {
@@ -489,21 +964,22 @@
         view.style.display = v ? '' : 'none';
       }
       function showCorners() {
+        previewSeq++;
         state.mode = 'corners';
         preview.hidden = true;
         setCornersVisible(true);
         toggle.textContent = 'תצוגה מקדימה';
-        hint.textContent = state.detected ? 'גררו את הפינות אם צריך, ואשרו את העמוד.' : 'לא זוהו קצוות הדף. גררו את הפינות לקצוות הדף ואשרו.';
+        hint.textContent = state.detected ? (state.confidence >= AUTO_CONFIDENCE ? 'גררו את הפינות אם צריך, ואשרו את העמוד.' : 'בדקו את הפינות שזוהו, תקנו אותן אם צריך ואשרו את העמוד.') : 'לא זוהו קצוות הדף. גררו את הפינות לקצוות הדף ואשרו.';
         layout();
       }
 
       var previewSeq = 0;
-      async function showPreview(force) {
+      async function showPreview(force, automatic) {
         if (state.closed || !state.src || !state.corners) return;
         var seq = ++previewSeq;
         state.mode = 'preview';
         toggle.textContent = 'תיקון פינות';
-        hint.textContent = 'תצוגה מקדימה של העמוד הסרוק.';
+        hint.textContent = automatic ? 'הדף זוהה ויושר אוטומטית. אפשר לתקן את הפינות, לצלם מחדש או לאשר.' : 'תצוגה מקדימה של העמוד הסרוק.';
         status.textContent = 'מעבד…';
         try {
           var res = await render(state.src, state.corners, state.rotation, state.filter);
@@ -515,8 +991,10 @@
           setCornersVisible(false);
           preview.hidden = false;
           status.textContent = '';
+          return true;
         } catch (e) {
           status.textContent = (e && e.message) || 'העיבוד נכשל.';
+          return false;
         }
       }
 
@@ -646,8 +1124,22 @@
           if (state.closed) return;
           state.corners = d.corners;
           state.detected = d.detected;
-          setBusy(false);
-          showCorners();
+          state.confidence = d.confidence || 0;
+          if (d.detected && state.confidence >= AUTO_CONFIDENCE) {
+            state.filter = 'scan';
+            updateFilterButtons();
+            layout();
+            var rendered = await showPreview(true, true);
+            if (state.closed) return;
+            if (!rendered) {
+              showCorners();
+              status.textContent = 'לא ניתן להציג תצוגה מקדימה. בדקו את הפינות ונסו שוב.';
+            }
+            setBusy(false);
+          } else {
+            setBusy(false);
+            showCorners();
+          }
         } catch (e) {
           setBusy(false);
           status.textContent = (e && e.message) || 'לא ניתן לקרוא את התמונה.';

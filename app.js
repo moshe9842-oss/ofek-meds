@@ -1796,7 +1796,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=5';
+    s.src = './scan.js?v=6';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };

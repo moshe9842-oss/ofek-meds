@@ -1607,6 +1607,8 @@ function closeSignedDialog(force) {
   var d = signedDialog;
   signedDialog = null;
   d.closed = true;
+  var scanEditor = document.getElementById('scan-editor');
+  if (scanEditor) scanEditor.remove();
   d.pages = [];
   d.file = null;
   d.overlay.remove();
@@ -1788,6 +1790,21 @@ async function signedMakePdf(pages) {
   throw new Error('הקובץ גדול מדי גם לאחר דחיסה. העלו פחות עמודים בכל פעם.');
 }
 
+var scanScriptPromise = null;
+function loadScanScript() {
+  if (window.OFEK_SCAN) return Promise.resolve(window.OFEK_SCAN);
+  if (scanScriptPromise) return scanScriptPromise;
+  scanScriptPromise = new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = './scan.js?v=5';
+    s.async = true;
+    s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
+    s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };
+    document.head.appendChild(s);
+  });
+  return scanScriptPromise;
+}
+
 function openSignedScan(hid, rid, initialDate) {
   if (!S.data || !S.data.signedStorageConfigured) { toast('שמירת טפסים עוד לא הוגדרה'); return; }
   var r = resident(hid, rid);
@@ -1831,7 +1848,7 @@ function openSignedScan(hid, rid, initialDate) {
   controls.appendChild(choose);
   d.body.appendChild(controls);
   d.body.appendChild(list);
-  var upload = signedButton('העלאה', function () { submit(); }, 'btn primary signed-upload');
+  var upload = signedButton('סיום והעלאה', function () { submit(); }, 'btn primary signed-upload');
   d.body.appendChild(upload);
 
   var pending = null;
@@ -1850,6 +1867,12 @@ function openSignedScan(hid, rid, initialDate) {
         row.appendChild(img);
       }
       var actions = signedEl('div', null, 'signed-actions');
+      if (p.scanned && p.source) {
+        actions.appendChild(signedButton('עריכת סריקה', function () {
+          if (d.busy) return;
+          editScanned(i);
+        }, 'btn small signed-edit'));
+      }
       var retake = signedButton(p.pdf ? 'החלפת קובץ' : (mobile ? 'צילום מחדש' : 'החלפת עמוד'), function () {
         target = i;
         if (mobile && !p.pdf) camera.click(); else picker.click();
@@ -1867,8 +1890,15 @@ function openSignedScan(hid, rid, initialDate) {
         renderPages();
       }, 'btn small warn signed-remove'));
       row.appendChild(actions);
+      if (!p.pdf && d.pages.length > 1) {
+        row.dataset.index = String(i);
+        enableReorder(row, i);
+      }
       list.appendChild(row);
     });
+    if (d.pages.length > 1 && !d.pages.some(function (p) { return p.pdf; })) {
+      list.appendChild(signedEl('div', 'לשינוי סדר העמודים: לחצו לחיצה ארוכה על עמוד וגררו אותו.', 'signed-reorder-hint'));
+    }
     add.textContent = d.pages.length ? (mobile ? 'הוספת עמוד (צילום)' : 'הוספת עמוד') : (mobile ? 'צילום עמוד' : 'הוספת עמוד');
     if (!mobile && !d.pages.length) add.textContent = 'בחירת קבצים';
     choose.hidden = !mobile && !d.pages.length;
@@ -1881,47 +1911,209 @@ function openSignedScan(hid, rid, initialDate) {
     upload.disabled = b || !d.pages.length;
   }
 
+  // ---- document scanning
+  var scanQueue = [];
+  var scanReplace = -1;
+  var scanRunning = false;
+
+  function pageCountAfter() {
+    return d.pages.length + (scanReplace >= 0 ? 0 : scanQueue.length);
+  }
+
+  async function editScanned(i) {
+    var p = d.pages[i];
+    if (!p || !p.source) return;
+    setBusy(true);
+    try {
+      var scan = await loadScanScript();
+      if (!signedAlive(d)) return;
+      setBusy(false);
+      await scan.editPage({
+        blob: p.source,
+        label: 'עריכת סריקה — עמוד ' + (i + 1),
+        mobile: mobile,
+        onDone: function (page) {
+          if (!signedAlive(d)) { URL.revokeObjectURL(page.url); return; }
+          signedRevoke(p.url);
+          d.pages[i] = { file: page.blob, pdf: false, url: page.url, scanned: true, source: p.source };
+          signedUrls.push(page.url);
+          resetPending();
+          renderPages();
+        }
+      });
+    } catch (e) {
+      signedSetStatus(d, e && e.message || String(e), true);
+    } finally {
+      if (signedAlive(d)) { setBusy(false); renderPages(); }
+    }
+  }
+
+  async function runScanQueue() {
+    if (scanRunning) return;
+    scanRunning = true;
+    try {
+      var scan;
+      try {
+        scan = await loadScanScript();
+      } catch (e) {
+        scanQueue = [];
+        signedSetStatus(d, e && e.message || String(e), true);
+        return;
+      }
+      while (scanQueue.length && signedAlive(d)) {
+        var src = scanQueue.shift();
+        var replace = scanReplace;
+        var position = replace >= 0 ? replace : d.pages.length;
+        setBusy(false);
+        var outcome = await new Promise(function (resolve) {
+          scan.editPage({
+            blob: src,
+            label: 'סריקת עמוד ' + (position + 1),
+            mobile: mobile,
+            onDone: function (page) {
+              if (!signedAlive(d)) { URL.revokeObjectURL(page.url); resolve('done'); return; }
+              var item = { file: page.blob, pdf: false, url: page.url, scanned: true, source: src };
+              signedUrls.push(page.url);
+              if (replace >= 0 && replace < d.pages.length) {
+                signedRevoke(d.pages[replace].url);
+                d.pages[replace] = item;
+              } else {
+                d.pages.push(item);
+              }
+              resetPending();
+              resolve('done');
+            },
+            onRetake: function () { resolve('retake'); },
+            onCancel: function () { resolve('cancel'); }
+          });
+        });
+        if (!signedAlive(d)) return;
+        if (replace >= 0) scanReplace = -1;
+        if (outcome === 'retake') {
+          scanReplace = replace >= 0 ? replace : -1;
+          scanQueue = [];
+          retakeTarget = replace;
+          if (mobile) camera.click(); else picker.click();
+          renderPages();
+          return;
+        }
+        if (outcome === 'cancel') {
+          scanQueue = [];
+          renderPages();
+          return;
+        }
+        signedSetStatus(d, '');
+        renderPages();
+      }
+    } finally {
+      scanRunning = false;
+      if (signedAlive(d)) { setBusy(false); renderPages(); }
+    }
+  }
+  var retakeTarget = -1;
+
+  // ---- reorder by long press + drag
+  function enableReorder(row, index) {
+    var timer = null, dragging = false, startX = 0, startY = 0, pointerId = null, lastOver = null;
+    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+    row.addEventListener('pointerdown', function (ev) {
+      if (d.busy || ev.target.closest('button')) return;
+      startX = ev.clientX; startY = ev.clientY; pointerId = ev.pointerId;
+      clearTimer();
+      timer = setTimeout(function () {
+        dragging = true;
+        row.classList.add('signed-dragging');
+        try { row.setPointerCapture(pointerId); } catch (e) {}
+      }, 350);
+    });
+    row.addEventListener('pointermove', function (ev) {
+      if (!dragging) {
+        if (timer && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) clearTimer();
+        return;
+      }
+      ev.preventDefault();
+      var el = document.elementFromPoint(ev.clientX, ev.clientY);
+      var over = el && el.closest ? el.closest('.signed-page') : null;
+      list.querySelectorAll('.signed-drop').forEach(function (x) { x.classList.remove('signed-drop'); });
+      if (over && over !== row) { over.classList.add('signed-drop'); lastOver = over; }
+      else if (!over || over === row) lastOver = null;
+    });
+    function finish(ev) {
+      clearTimer();
+      if (!dragging) return;
+      dragging = false;
+      row.classList.remove('signed-dragging');
+      var el = document.elementFromPoint(ev.clientX, ev.clientY);
+      var over = el && el.closest ? el.closest('.signed-page') : null;
+      if ((!over || !list.contains(over)) && lastOver && list.contains(lastOver)) over = lastOver;
+      lastOver = null;
+      list.querySelectorAll('.signed-drop').forEach(function (x) { x.classList.remove('signed-drop'); });
+      try { row.releasePointerCapture(ev.pointerId); } catch (e) {}
+      if (!over || over === row || over.dataset.index == null) return;
+      var to = Number(over.dataset.index);
+      var from = index;
+      if (to === from || !(to >= 0 && to < d.pages.length)) return;
+      var moved = d.pages.splice(from, 1)[0];
+      d.pages.splice(to, 0, moved);
+      resetPending();
+      renderPages();
+    }
+    row.addEventListener('pointerup', finish);
+    row.addEventListener('pointercancel', function () { clearTimer(); dragging = false; row.classList.remove('signed-dragging'); });
+  }
+
   async function receive(input) {
     var files = Array.prototype.slice.call(input.files || []);
     input.value = '';
     if (!files.length || !signedAlive(d)) return;
     var replace = target;
     target = -1;
+    if (retakeTarget !== -1 && replace < 0) { replace = retakeTarget; }
+    retakeTarget = -1;
     setBusy(true);
     var added = [];
     try {
       if (replace >= 0 && files.length !== 1) throw new Error('להחלפת עמוד יש לבחור קובץ אחד.');
       var next = d.pages.slice();
       if (replace >= 0) next.splice(replace, 1);
+      var images = [];
       for (var i = 0; i < files.length; i++) {
         var f = files[i];
         if (f.size > 40 * 1024 * 1024) throw new Error('הקובץ שנבחר גדול מדי.');
         var kind = await signedKind(f);
         if (!signedAlive(d)) throw new Error('החלון נסגר.');
-        var item = { file: f, pdf: kind === 'pdf', url: null };
-        if (item.pdf) {
+        if (kind === 'pdf') {
           if (f.size > 5 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מ-5MB. בחרו קובץ קטן יותר או צלמו את העמודים.');
+          added.push({ file: f, pdf: true, url: null });
         } else {
-          item.url = signedUrl(f);
+          images.push(f);
         }
-        added.push(item);
-        if (!item.pdf) await signedLoadImage(item.url);
-        next.push(item);
       }
-      if (!signedAlive(d)) throw new Error('החלון נסגר.');
-      if (next.some(function (p) { return p.pdf; }) && next.length > 1) {
+      if (added.length) {
+        next = next.concat(added);
+        if (next.some(function (p) { return p.pdf; }) && (next.length > 1 || images.length)) {
+          throw new Error('ניתן להעלות קובץ PDF אחד בלבד, או מספר תמונות. הסירו את העמודים הקיימים כדי להחליף את סוג הקובץ.');
+        }
+        if (replace >= 0) signedRevoke(d.pages[replace].url);
+        d.pages = next;
+        resetPending();
+        signedSetStatus(d, '');
+        return;
+      }
+      if (d.pages.some(function (p) { return p.pdf; })) {
         throw new Error('ניתן להעלות קובץ PDF אחד בלבד, או מספר תמונות. הסירו את העמודים הקיימים כדי להחליף את סוג הקובץ.');
       }
-      if (next.length > 20) throw new Error('ניתן להעלות עד 20 עמודים בכל טופס.');
-      if (replace >= 0) signedRevoke(d.pages[replace].url);
-      d.pages = next;
-      resetPending();
-      signedSetStatus(d, '');
+      if (d.pages.length - (replace >= 0 ? 1 : 0) + images.length > 20) throw new Error('ניתן להעלות עד 20 עמודים בכל טופס.');
+      signedSetStatus(d, 'פותח את הסריקה…');
+      scanReplace = replace;
+      scanQueue = images;
+      setBusy(false);
+      await runScanQueue();
     } catch (e) {
       added.forEach(function (p) { signedRevoke(p.url); });
       signedSetStatus(d, e && e.message || String(e), true);
     } finally {
-      if (signedAlive(d)) { setBusy(false); renderPages(); }
+      if (signedAlive(d) && !scanRunning) { setBusy(false); renderPages(); }
     }
   }
   camera.addEventListener('change', function () { receive(camera); });

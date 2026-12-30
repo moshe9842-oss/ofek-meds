@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v4';
+const SHELL_CACHE = 'ofek-meds-shell-v5';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,9 +10,9 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
-  './styles.css?v=4',
-  './pdf.js?v=4',
-  './app.js?v=4',
+  './styles.css?v=5',
+  './pdf.js?v=5',
+  './app.js?v=5',
   './pdf.js',
   './fonts/david-libre-hebrew-400-normal.woff2',
   './fonts/david-libre-hebrew-500-normal.woff2',
@@ -43,10 +43,12 @@ self.addEventListener('install', (event) => {
   );
 });
 
+const RUNTIME_CACHE = 'ofek-meds-scan-v5';
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k !== RUNTIME_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -60,6 +62,17 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin && url.pathname.endsWith('/ms-callback.html')) return;
   // Never cache any cross-origin request (Apps Script, Google APIs, etc.).
   if (url.origin !== self.location.origin) return;
+
+  // Scanner code and OpenCV are loaded lazily; cache them after first use (cache-first).
+  if (url.origin === self.location.origin && (url.pathname.endsWith('/scan.js') || url.pathname.indexOf('/vendor/') !== -1)) {
+    event.respondWith(
+      caches.open(RUNTIME_CACHE).then((cache) => cache.match(req).then((hit) => hit || fetch(req).then((resp) => {
+        if (resp && resp.ok && resp.type === 'basic') cache.put(req, resp.clone()).catch(() => {});
+        return resp;
+      })))
+    );
+    return;
+  }
 
   // Network-first for static shell files so updates appear immediately,
   // falling back to cached shell when offline.

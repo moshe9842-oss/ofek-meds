@@ -382,6 +382,37 @@ function headerHtml(houseObj, title) {
     '<div class="lg left"><img alt="" src="' + logo('ofek') + '"></div>' +
     '</div>';
 }
+var HEALTH_FUNDS = ['כללית', 'מכבי', 'מאוחדת', 'לאומית'];
+function healthFundControls(r) {
+  var value = String(r.healthFund == null ? '' : r.healthFund);
+  var other = r._healthOther === true || (value !== '' && HEALTH_FUNDS.indexOf(value) < 0);
+  return '<div class="health-fund-controls">' +
+    '<select data-health-select aria-label="קופת חולים">' +
+    '<option value=""' + (!value && !other ? ' selected' : '') + '>— ללא —</option>' +
+    HEALTH_FUNDS.map(function (v) { return '<option value="' + esc(v) + '"' + (!other && value === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') +
+    '<option value="__other__"' + (other ? ' selected' : '') + '>אחר</option>' +
+    '</select>' +
+    '<input type="text" data-health-other aria-label="קופת חולים אחרת" placeholder="שם קופת החולים" maxlength="100" autocomplete="off" value="' + (other ? esc(value) : '') + '"' + (other ? '' : ' hidden') + '>' +
+    '</div>';
+}
+function readHealthFund(container) {
+  if (!container) return '';
+  var sel = container.querySelector('[data-health-select]');
+  var other = container.querySelector('[data-health-other]');
+  if (!sel) return '';
+  return sel.value === '__other__' ? other.value.trim() : sel.value;
+}
+function healthFundInvalid(container) {
+  var sel = container && container.querySelector('[data-health-select]');
+  return !!(sel && sel.value === '__other__' && !readHealthFund(container));
+}
+function updateHealthFundControl(container) {
+  var sel = container.querySelector('[data-health-select]');
+  var other = container.querySelector('[data-health-other]');
+  other.hidden = sel.value !== '__other__';
+  if (!other.hidden) other.focus();
+}
+
 function detailsHtml(r, psych) {
   var ed = S.editing && !psych ? ' contenteditable="plaintext-only" spellcheck="false"' : '';
   var f = function (field, cls, label) {
@@ -396,7 +427,11 @@ function detailsHtml(r, psych) {
     var hint = '<div class="cardex-date-hint noprint" dir="rtl" style="font-size:12px;font-weight:400;direction:rtl;color:#3A5A52">התאריך יתעדכן אוטומטית לתאריך השינוי בתרופות</div>';
     dateHtml = dateHtml.slice(0, -'</div>'.length) + hint + '</div>';
   }
-  return '<div class="details">' + dateHtml + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
+  var health = String(r.healthFund == null ? '' : r.healthFund).trim();
+  var healthValue = health ? '<bdi>' + esc(health) + '</bdi>' : '<span class="health-fund-blank" aria-label="מקום למילוי ידני">______________</span>';
+  var healthHtml = '<div class="health-fund" dir="rtl">קופ״ח: ' +
+    (S.editing && !S.print ? '<span class="health-fund-edit">' + healthFundControls(r) + '</span><span class="health-fund-print">' + healthValue + '</span>' : healthValue) + '</div>';
+  return '<div class="details">' + dateHtml + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + healthHtml + '</div>';
 }
 var SHADES = { 'בוקר': '#E8F4F1', 'צהריים': '#FBF3DC', 'צהרים': '#FBF3DC', 'אחר צהריים': '#FCEBDD', 'אחר צהרים': '#FCEBDD', 'ערב': '#E6EEF6', 'לפני שינה': '#EFEAF6' };
 
@@ -1239,6 +1274,7 @@ function openAddResident() {
     '<div id="new-res-duplicate" class="add-resident-warning" hidden role="alert"></div>' +
     '<label for="new-res-birth">ת.לידה</label><input id="new-res-birth" name="birthDate" type="date" value="">' +
     '<label for="new-res-date">תאריך</label><input id="new-res-date" name="date" type="date" value="">' +
+    '<label for="new-res-health">קופת חולים</label>' + healthFundControls({ healthFund: '' }).replace('<select ', '<select id="new-res-health" ') +
     '<div id="new-res-error" class="add-resident-error" hidden role="alert"></div>' +
     '<div class="add-resident-actions"><button type="submit" class="btn primary" id="new-res-save">שמירה והמשך להוספת תרופות</button>' +
     '<button type="button" class="btn" id="new-res-cancel">ביטול</button></div></form>';
@@ -1250,10 +1286,12 @@ function openAddResident() {
   var errorEl = overlay.querySelector('#new-res-error');
   var saveBtn = overlay.querySelector('#new-res-save');
   var cancelBtn = overlay.querySelector('#new-res-cancel');
+  var healthControls = overlay.querySelector('.health-fund-controls');
+  healthControls.querySelector('[data-health-select]').addEventListener('change', function () { updateHealthFundControl(healthControls); });
 
   function setBusy(b) {
     saving = b;
-    Array.prototype.forEach.call(form.querySelectorAll('input,button'), function (el) { el.disabled = b; });
+    Array.prototype.forEach.call(form.querySelectorAll('input,select,button'), function (el) { el.disabled = b; });
   }
   function close() { if (!saving) overlay.remove(); }
   function showError(message) { errorEl.textContent = message; errorEl.hidden = !message; }
@@ -1308,8 +1346,14 @@ function openAddResident() {
         (date.value && !/^\d{4}-\d{2}-\d{2}$/.test(date.value))) {
       showError('התאריך שהוזן אינו תקין.'); return;
     }
+    if (healthFundInvalid(healthControls)) {
+      showError('יש להזין את שם קופת החולים.');
+      healthControls.querySelector('[data-health-other]').focus();
+      return;
+    }
     var payload = {
       houseId: hid, name: name, idNumber: id,
+      healthFund: readHealthFund(healthControls),
       birthDate: formatDate(birth, false), date: formatDate(date, true),
       requestId: requestId, houseSnapshot: snapshot, duplicateKey: duplicateKey
     };
@@ -1372,6 +1416,25 @@ app.addEventListener('input', function (e) {
     else if (t.dataset.nid) { var n = findNote(t.dataset.nid); if (n) n.text = txt; }
     markDirty();
   }
+});
+function syncHealthFundEdit(t, changedSelect) {
+  if (!S.editing || !S.draft || !t || !t.closest) return;
+  var container = t.closest('.health-fund-controls');
+  if (!container) return;
+  var sel = container.querySelector('[data-health-select]');
+  if (changedSelect) updateHealthFundControl(container);
+  S.draft._healthOther = sel.value === '__other__';
+  S.draft.healthFund = readHealthFund(container);
+  var printed = container.closest('.health-fund').querySelector('.health-fund-print');
+  if (printed) printed.innerHTML = S.draft.healthFund ? '<bdi>' + esc(S.draft.healthFund) + '</bdi>' :
+    '<span class="health-fund-blank" aria-label="מקום למילוי ידני">______________</span>';
+  markDirty();
+}
+app.addEventListener('change', function (e) {
+  if (e.target.matches && e.target.matches('[data-health-select]')) syncHealthFundEdit(e.target, true);
+});
+app.addEventListener('input', function (e) {
+  if (e.target.matches && e.target.matches('[data-health-other]')) syncHealthFundEdit(e.target, false);
 });
 // paste as plain text only
 app.addEventListener('paste', function (e) {
@@ -1467,6 +1530,12 @@ window.addEventListener('beforeunload', function (e) { if (S.editing && S.dirty)
 
 function save() {
   var d = S.draft;
+  var healthControls = app.querySelector('.health-fund-controls');
+  if (healthFundInvalid(healthControls)) {
+    toast('יש להזין את שם קופת החולים.', true);
+    healthControls.querySelector('[data-health-other]').focus();
+    return;
+  }
   var reasonEl = document.getElementById('reason');
   var payload = {
     residentId: d.id, baseVersion: S.baseVersion,
@@ -1475,6 +1544,11 @@ function save() {
     notes: allNotes(d).map(function (n) { return { id: n.id, order: n.order, kind: n.kind, text: n.text, removed: !!n.removed }; }),
     reason: reasonEl ? reasonEl.value : ''
   };
+  var originalResident = resident(S.houseId, d.id);
+  var healthFund = String(d.healthFund || '').trim();
+  if (originalResident && healthFund !== String(originalResident.healthFund || '').trim()) {
+    payload.resident.healthFund = healthFund;
+  }
   var btn = document.querySelector('[data-act="save"]'); if (btn) btn.disabled = true;
   call('apiSave', payload).then(function (res) {
     if (!res.ok && res.error === 'conflict') {
@@ -1833,7 +1907,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=7';
+    s.src = './scan.js?v=8';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };

@@ -896,3 +896,75 @@ a.signed-open,a.signed-download{text-decoration:none;display:inline-flex;align-i
  .health-fund-print{display:inline!important}
 }
 html body #pdf-stage section.page.page .details .health-fund{font-size:12pt}
+
+/* Prescription month: shared by screen, printing and PDF generation. */
+.rx-box{margin-top:1.5mm;border:1.2px solid var(--border);background:#fff;color:var(--ink);text-align:center;padding:1mm 2mm;font-size:10.5pt;line-height:1.25;direction:rtl;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;break-inside:avoid}
+.rx-box .rx-part{display:inline-block;max-width:100%}
+.rx-blank{display:inline-block;direction:ltr;unicode-bidi:isolate;white-space:nowrap;max-width:100%;overflow:hidden;vertical-align:baseline}
+.rx-print{display:block}
+.rx-box:has(.rx-edit) .rx-print{display:none}
+.rx-edit{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
+.rx-edit label{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;max-width:100%;min-width:0}
+.rx-edit input{box-sizing:border-box;width:160px;min-width:0;max-width:100%;min-height:36px;padding:3px 5px;border:1.5px solid var(--border);border-radius:7px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+@media screen and (max-width:820px){
+ .sheet-frame .page .rx-box{font-size:16px;padding:8px 5px;margin-top:6px}
+}
+@media print{
+ .rx-edit,.stock-screen,.resident-tabs,.home-alerts,.care-badge{display:none!important}
+ .rx-box .rx-print{display:block}
+}
+
+/* Screen-only stock and alerts. */
+.resident-tabs{max-width:900px;margin:12px auto 0;padding:0 12px;display:flex;gap:8px;box-sizing:border-box}
+.stock-screen .resident-tabs{margin:0 0 12px;padding:0}
+.stock-screen{box-sizing:border-box;width:100%;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.stock-screen h1{font-size:24px;margin:12px 0 16px}
+.stock-item{background:#fff;border:1px solid #d5e3de;border-radius:10px;padding:12px;margin-bottom:12px;box-sizing:border-box;min-width:0}
+.stock-item.stock-low{border-color:#b42318;background:#fff1f0;color:#b42318}
+.stock-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stock-title h2{font-size:19px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+.stock-doses{margin:6px 0;padding-right:20px;font-size:15px}
+.stock-summary{font-size:16px;margin:8px 0}
+.stock-low .stock-summary{font-weight:700}
+.stock-controls{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end}
+.stock-controls label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:14px;color:#243d35}
+.stock-controls input,.stock-controls select{box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:6px;border:1px solid #a9bfb7;border-radius:7px;background:#fff;color:#243d35;font:inherit;font-size:16px}
+.stock-controls .btn{min-height:42px}
+.stock-updated{margin-top:8px;font-size:13px;color:#52665e}
+.care-badge{display:inline-block;border-radius:12px;padding:2px 9px;font-size:13px;line-height:1.5;font-weight:700;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.care-red{background:#fde8e6;color:#a51d14}
+.care-orange{background:#fff0d6;color:#9a4b00}
+.ritem{flex-wrap:wrap;min-width:0}
+.ritem>span{max-width:100%;overflow-wrap:anywhere}
+.home-alerts{display:grid;gap:12px;margin:16px 0;max-width:100%}
+.care-panel{border:1px solid #e5bb79;background:#fff;border-radius:10px;padding:12px;min-width:0;box-sizing:border-box}
+.care-panel-red{border-color:#d96b62;background:#fff8f7}
+.care-panel h2{font-size:19px;margin:0 0 8px}
+.care-panel-red h2{color:#a51d14}
+.care-panel ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.care-panel li{border-radius:7px;background:#fff0ef;min-width:0}
+.care-panel li.care-orange{background:#fff0d6;color:#9a4b00}
+.care-panel li.care-red{background:#fde8e6;color:#a51d14}
+.care-link{display:block;width:100%;box-sizing:border-box;text-align:right;background:transparent;border:0;color:inherit;font:inherit;font-size:15px;padding:8px;cursor:pointer;overflow-wrap:anywhere}
+.care-detail{display:block;margin-top:3px;font-size:14px}
+@media screen and (max-width:560px){
+ .stock-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .stock-controls label:nth-child(3){grid-column:1/-1}
+ .stock-controls .btn{grid-column:1/-1}
+ .stock-screen h1{font-size:21px}
+}
+
+/* Recover vertical space for the prescription box without changing A4 margins. */
+.page:has(> .rx-box) > .gap{height:1.5mm}
+.page:has(> .rx-box) > .gap.s{height:1mm}
+.page:has(> .rx-box) > .details:not(.unused){padding-top:1mm;padding-bottom:1mm;line-height:1.15}
+.page:has(> .rx-box) > .rx-box{margin-top:1mm;padding-top:.6mm;padding-bottom:.6mm;line-height:1.15}
+.page:has(> .rx-box) > .notes{padding-top:1.5mm;padding-bottom:1.5mm}
+.page:has(> .rx-box) > .gap:not(.s){height:1mm}
+@media screen and (max-width:820px){
+ #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .gap{height:12px}
+ #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .gap.s{height:10px}
+ #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .notes{padding:10px}
+ #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .details{padding:10px 8px;line-height:1.4}
+ #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .rx-box{margin-top:6px;padding:8px 5px}
+}

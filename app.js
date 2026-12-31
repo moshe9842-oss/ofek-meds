@@ -13,6 +13,249 @@ var S = {
 
 var app = document.getElementById('app');
 
+// ------------------------------------------------------------ stock and prescription month
+function stockGroups(r) {
+  var groups = Object.create(null), list = [];
+  var meds = (r.medications || []).slice().sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); });
+  meds.forEach(function (m) {
+    var name = String(m.drug == null ? '' : m.drug);
+    if (m.removed || name === '') return;
+    var key = 'drug:' + name;
+    if (!groups[key]) {
+      groups[key] = { drug: name, meds: [], stock: { quantity: '', unit: '', threshold: '' } };
+      list.push(groups[key]);
+    }
+    groups[key].meds.push(m);
+  });
+  list.forEach(function (g) {
+    var ids = meds.filter(function (m) { return String(m.drug == null ? '' : m.drug) === g.drug; }).map(function (m) { return m.id; });
+    var found = (r.stock || []).filter(function (s) { return ids.indexOf(s.medId) >= 0; })[0];
+    if (found) g.stock = found;
+    g.low = !stockEmpty(g.stock.quantity) && !stockEmpty(g.stock.threshold) &&
+      Number(g.stock.quantity) <= Number(g.stock.threshold);
+  });
+  return list;
+}
+function stockEmpty(v) { return v === null || v === undefined || String(v).trim() === ''; }
+
+function parseRxDate(s) {
+  var m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(String(s || ''));
+  if (!m) return null;
+  var d = Number(m[1]), mo = Number(m[2]), y = 2000 + Number(m[3]);
+  var dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return dt;
+}
+function rxPad(n) { return String(n).padStart(2, '0'); }
+function formatRxDate(d) { return rxPad(d.getUTCDate()) + '/' + rxPad(d.getUTCMonth() + 1) + '/' + String(d.getUTCFullYear()).slice(-2); }
+function rxRenewal(s) {
+  var d = parseRxDate(s);
+  if (!d) return null;
+  var y = d.getUTCFullYear(), mo = d.getUTCMonth() + 1;
+  if (mo === 12) { y++; mo = 0; }
+  var last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, mo, Math.min(d.getUTCDate(), last)));
+}
+function rxToday() {
+  var p = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day));
+}
+function rxAlert(r) {
+  if (r.removed) return null;
+  var d = rxRenewal(r.receivedDate);
+  if (!d) return null;
+  var days = Math.round((d.getTime() - rxToday()) / 86400000);
+  if (days > 3) return null;
+  return { level: days <= 0 ? 'due' : 'soon', days: days, date: formatRxDate(d) };
+}
+function rxToIso(s) {
+  var d = parseRxDate(s);
+  return d ? d.getUTCFullYear() + '-' + rxPad(d.getUTCMonth() + 1) + '-' + rxPad(d.getUTCDate()) : '';
+}
+function rxFromIso(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  return m ? m[3] + '/' + m[2] + '/' + m[1].slice(-2) : '';
+}
+function rxDisplay(r) {
+  var d = rxRenewal(r.receivedDate);
+  var blank = '<span class="rx-blank" aria-label="מקום למילוי ידני">__________</span>';
+  var received = d ? '<bdi dir="ltr">' + esc(r.receivedDate) + '</bdi>' : blank;
+  var renewal = d ? '<bdi dir="ltr">' + formatRxDate(d) + '</bdi>' : blank;
+  return '<b>חודש מרשם:</b> <span class="rx-part">התקבל בתאריך ' + received + '</span> · <span class="rx-part">חידוש בתאריך ' + renewal + '</span>';
+}
+function rxHtml(r) {
+  var body;
+  if (S.editing && !S.print) {
+    body = '<div class="rx-edit noprint"><label><b>חודש מרשם:</b> התקבל בתאריך ' +
+      '<input type="date" data-rx-date min="2000-01-01" max="2099-12-31" value="' + esc(rxToIso(r.receivedDate)) + '" aria-label="תאריך קבלת תרופות"></label>' +
+      '<span data-rx-renewal> · חידוש בתאריך ' + (rxRenewal(r.receivedDate) ? '<bdi dir="ltr">' + formatRxDate(rxRenewal(r.receivedDate)) + '</bdi>' : '__________') + '</span></div>' +
+      '<div class="rx-print">' + rxDisplay(r) + '</div>';
+  } else body = rxDisplay(r);
+  return '<div class="rx-box" dir="rtl">' + body + '</div>';
+}
+function lowStock(r) {
+  return r.removed ? [] : stockGroups(r).filter(function (g) { return g.low; });
+}
+function residentBadges(r) {
+  var low = lowStock(r), rx = rxAlert(r), out = '';
+  if (low.length) out += '<span class="care-badge care-red">מלאי נמוך (' + low.length + ')</span>';
+  if (rx) out += '<span class="care-badge ' + (rx.level === 'due' ? 'care-red' : 'care-orange') + '">חידוש מרשם</span>';
+  return out;
+}
+function rxAlertText(rx) {
+  if (rx.days < 0) return 'מועד החידוש עבר';
+  if (rx.days === 0) return 'לחידוש היום';
+  if (rx.days === 1) return 'לחידוש מחר';
+  return 'לחידוש בעוד ' + rx.days + ' ימים';
+}
+function homeAlertsHtml() {
+  var low = '', rx = '';
+  houses().forEach(function (h) {
+    h.residents.forEach(function (r) {
+      if (r.removed) return;
+      var label = '<b>' + esc(r.name) + '</b> · ' + esc(h.framework) + ' / ' + esc(h.name);
+      var attrs = ' type="button" data-h="' + esc(h.id) + '" data-k="' + esc(r.id) + '"';
+      var groups = lowStock(r);
+      if (groups.length) {
+        low += '<li><button class="care-link" data-act="alertStock"' + attrs + '>' + label + '<span class="care-detail">' +
+          groups.map(function (g) { return '<bdi>' + esc(g.drug) + '</bdi>: ' + esc(g.stock.quantity) + ' ' + esc(g.stock.unit) +
+            ' (סף ' + esc(g.stock.threshold) + ')'; }).join(' · ') + '</span></button></li>';
+      }
+      var a = rxAlert(r);
+      if (a) rx += '<li class="' + (a.level === 'due' ? 'care-red' : 'care-orange') + '"><button class="care-link" data-act="alertResident"' + attrs + '>' +
+        label + '<span class="care-detail">חידוש בתאריך <bdi dir="ltr">' + esc(a.date) + '</bdi> · ' + rxAlertText(a) + '</span></button></li>';
+    });
+  });
+  if (!low && !rx) return '';
+  return '<div class="home-alerts noprint" dir="rtl">' +
+    (low ? '<section class="care-panel care-panel-red"><h2>מלאי נמוך</h2><ul>' + low + '</ul></section>' : '') +
+    (rx ? '<section class="care-panel"><h2>חידוש מרשם</h2><ul>' + rx + '</ul></section>' : '') + '</div>';
+}
+function residentTabs(active) {
+  return '<div class="resident-tabs noprint" dir="rtl">' +
+    '<button class="btn' + (active === 'cardex' ? ' primary' : '') + '" data-act="showCardex"' + (active === 'cardex' ? ' aria-current="page"' : '') + '>קרדקס</button>' +
+    '<button class="btn' + (active === 'stock' ? ' primary' : '') + '" data-act="showStock"' + (active === 'stock' ? ' aria-current="page"' : '') + '>מלאי</button></div>';
+}
+function renderStock() {
+  var h = house(S.houseId), r = resident(S.houseId, S.residentId);
+  if (!h || !r) { S.view = 'home'; return renderHome(); }
+  var editable = S.canEdit && !r.removed;
+  var out = bar('<button class="btn" data-act="house" data-k="' + esc(h.id) + '">→ ' + esc(h.name) + '</button><b>' + esc(r.name) +
+    '</b><span class="sp"></span>' + (editable ? '' : '<span class="status">צפייה בלבד</span>') + '<button class="btn" data-act="reload">רענון</button>');
+  out += '<div class="wrap stock-screen" dir="rtl">' + residentTabs('stock') + '<h1>מלאי תרופות - <bdi>' + esc(r.name) + '</bdi></h1>';
+  var groups = stockGroups(r);
+  if (!groups.length) out += '<p>אין תרופות בקרדקס.</p>';
+  groups.forEach(function (g, i) {
+    var s = g.stock;
+    out += '<section class="stock-item' + (g.low ? ' stock-low' : '') + '" data-stock-index="' + i + '">' +
+      '<div class="stock-title"><h2><bdi>' + esc(g.drug) + '</bdi></h2>' + (g.low ? '<span class="care-badge care-red">מלאי נמוך</span>' : '') + '</div><ul class="stock-doses">';
+    g.meds.forEach(function (m) {
+      out += '<li>' + [m.partOfDay, m.time, m.dose].filter(function (v) { return v !== '' && v != null; })
+        .map(function (v) { return '<bdi>' + esc(v) + '</bdi>'; }).join(' · ') + '</li>';
+    });
+    out += '</ul><div class="stock-summary">כמות במלאי: <b>' + (stockEmpty(s.quantity) ? 'לא הוזן' : esc(s.quantity) + ' ' + esc(s.unit || '')) + '</b>' +
+      (stockEmpty(s.threshold) ? '' : ' · סף התראה: ' + esc(s.threshold)) + '</div>';
+    if (editable) {
+      out += '<div class="stock-controls">' +
+        '<label>כמות<input type="number" inputmode="decimal" min="0" max="9999999" step="0.001" data-stock-quantity value="' + esc(s.quantity || '') + '" placeholder="לא הוזן"></label>' +
+        '<label>יחידה<select data-stock-unit><option value="">— בחירה —</option>' +
+        ['כדורים', 'מ"ל', 'אחר'].map(function (u) { return '<option value="' + esc(u) + '"' + (s.unit === u ? ' selected' : '') + '>' + esc(u) + '</option>'; }).join('') +
+        '</select></label><label>סף התראה<input type="number" inputmode="decimal" min="0" max="9999999" step="0.001" data-stock-threshold value="' + esc(s.threshold || '') + '" placeholder="ללא התראה"></label>' +
+        '<button class="btn primary" data-act="saveStock" data-k="' + i + '">שמירת מלאי</button></div>';
+    }
+    if (s.updatedAt) out += '<div class="stock-updated">עודכן ב-<bdi dir="ltr">' + esc(s.updatedAt) + '</bdi> על ידי <bdi>' + esc(s.updatedBy || '') + '</bdi></div>';
+    out += '</section>';
+  });
+  return out + '</div>';
+}
+var stockDirty = false, stockSaving = false;
+function saveStock(index) {
+  if (!S.canEdit || stockSaving) return;
+  var r = resident(S.houseId, S.residentId);
+  var g = r && stockGroups(r)[Number(index)];
+  var item = app.querySelector('[data-stock-index="' + Number(index) + '"]');
+  if (!g || !item) return;
+  var inputs = Array.prototype.slice.call(item.querySelectorAll('input,select'));
+  if (inputs.some(function (i) { return !i.checkValidity(); })) { toast('יש להזין כמות וסף תקינים.', true); return; }
+  var payload = {
+    residentId: r.id, medId: g.meds[0].id, drug: g.drug,
+    quantity: item.querySelector('[data-stock-quantity]').value,
+    unit: item.querySelector('[data-stock-unit]').value,
+    threshold: item.querySelector('[data-stock-threshold]').value,
+    previous: { quantity: String(g.stock.quantity || ''), unit: String(g.stock.unit || ''), threshold: String(g.stock.threshold || '') }
+  };
+  // Preserve unsaved entries in other stock rows across the refresh.
+  var pending = [];
+  Array.prototype.forEach.call(app.querySelectorAll('.stock-item[data-dirty="1"]'), function (el) {
+    if (el === item) return;
+    var other = stockGroups(r)[Number(el.dataset.stockIndex)];
+    if (other) pending.push({ drug: other.drug, values: Array.prototype.map.call(el.querySelectorAll('input,select'), function (i) { return i.value; }) });
+  });
+  stockSaving = true;
+  inputs.concat([item.querySelector('button')]).forEach(function (i) { i.disabled = true; });
+  call('apiStockSave', payload).then(function (res) {
+    stockSaving = false;
+    inputs.concat([item.querySelector('button')]).forEach(function (i) { i.disabled = false; });
+    if (!res.ok) {
+      if (res.error === 'denied') return denied(res.email);
+      toast('השמירה נכשלה: ' + (res.error === 'busy' ? 'מישהו אחר שומר כרגע. נסו שוב בעוד רגע.' : (res.message || res.error)), true);
+      return;
+    }
+    S.data.houses = res.houses;
+    stockDirty = pending.length > 0;
+    toast(res.changed ? 'המלאי נשמר' : 'לא היו שינויים לשמירה');
+    if (S.view !== 'stock') return;
+    var y = window.scrollY;
+    render();
+    var current = resident(S.houseId, S.residentId);
+    if (current && current.id === payload.residentId) {
+      stockGroups(current).forEach(function (cg, ci) {
+        pending.forEach(function (p) {
+          if (p.drug !== cg.drug) return;
+          var el = app.querySelector('[data-stock-index="' + ci + '"]');
+          if (!el) return;
+          el.dataset.dirty = '1';
+          Array.prototype.forEach.call(el.querySelectorAll('input,select'), function (inp, j) { inp.value = p.values[j]; });
+        });
+      });
+    }
+    window.scrollTo(0, y);
+  }).catch(function (e) {
+    stockSaving = false;
+    inputs.concat([item.querySelector('button')]).forEach(function (i) { i.disabled = false; });
+    fail(e);
+  });
+}
+app.addEventListener('input', function (e) {
+  var t = e.target;
+  if (t.closest && t.closest('.stock-controls')) {
+    t.closest('.stock-item').dataset.dirty = '1';
+    stockDirty = true;
+  }
+  if (S.editing && t.matches && t.matches('[data-rx-date]')) updateRxEdit(t);
+});
+function updateRxEdit(t) {
+  S.draft.receivedDate = rxFromIso(t.value);
+  var box = t.closest('.rx-box');
+  var d = rxRenewal(S.draft.receivedDate);
+  box.querySelector('[data-rx-renewal]').innerHTML = ' · חידוש בתאריך ' + (d ? '<bdi dir="ltr">' + formatRxDate(d) + '</bdi>' : '__________');
+  box.querySelector('.rx-print').innerHTML = rxDisplay(S.draft);
+  markDirty();
+}
+app.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t.closest && t.closest('.stock-controls')) {
+    t.closest('.stock-item').dataset.dirty = '1';
+    stockDirty = true;
+  }
+  if (S.editing && t.matches && t.matches('[data-rx-date]')) updateRxEdit(t);
+});
+window.addEventListener('beforeunload', function (e) {
+  if (S.view === 'stock' && (stockDirty || stockSaving)) { e.preventDefault(); e.returnValue = ''; }
+});
+
 // ------------------------------------------------------------ helpers
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -500,6 +743,7 @@ function cardexPage(h, r, psych) {
       '<div class="status-print"><span class="lb">תיאור מצב:</span><span class="status-text">' + statusPrintText(desc) + '</span></div></div>';
     out += '<div class="lbl">טיפול תרופתי</div>';
   } else {
+    out += rxHtml(r);
     out += '<div class="gap s"></div>';
   }
   var m = medsHtml(r);
@@ -870,7 +1114,7 @@ function renderHome() {
   var out = bar('<b>קרדקס תרופות - אופק</b><span class="sp"></span><span class="who">' + esc(S.email) + '</span>' +
     '<button class="btn" data-act="log">יומן שינויים</button><button class="btn" data-act="reload">רענון</button>' +
     (LOCAL ? '' : '<button class="btn" data-act="signOut">התנתקות</button>'));
-  out += '<div class="wrap home"><div class="logos"><img alt="" src="' + logo('ofek') + '"></div><h1>קרדקס תרופות</h1>';
+  out += '<div class="wrap home"><div class="logos"><img alt="" src="' + logo('ofek') + '"></div><h1>קרדקס תרופות</h1>' + homeAlertsHtml();
   fws.forEach(function (fw) {
     out += '<div class="fw">' + esc(fw) + '</div><div class="houses">';
     houses().filter(function (h) { return h.framework === fw; }).forEach(function (h) {
@@ -895,7 +1139,7 @@ function renderHouse() {
   out += '<div class="wrap"><div class="rlist">';
   h.residents.forEach(function (r, i) {
     if (r.removed && !S.showRemoved) return;
-    out += '<div class="ritem' + (r.removed ? ' removed' : '') + '" data-act="resident" data-k="' + esc(r.id) + '"><span class="num">' + (i + 1) + '</span><span>' + esc(r.name) + '</span><span class="meta">' + esc(r.idNumber) + '</span></div>';
+    out += '<div class="ritem' + (r.removed ? ' removed' : '') + '" data-act="resident" data-k="' + esc(r.id) + '"><span class="num">' + (i + 1) + '</span><span>' + esc(r.name) + '</span><span class="meta">' + esc(r.idNumber) + '</span>' + residentBadges(r) + '</div>';
   });
   out += '</div></div>';
   return out;
@@ -930,6 +1174,7 @@ function renderResident() {
       '<button class="btn" data-act="shareResident">שיתוף PDF</button>' +
       '<button class="btn" data-act="reload">רענון</button>');
   }
+  if (!S.editing) out += residentTabs('cardex');
   out += cardexPage(h, r, false);
   return out;
 }
@@ -1053,6 +1298,7 @@ function render() {
   if (S.view === 'home') app.innerHTML = renderHome();
   else if (S.view === 'house') app.innerHTML = renderHouse();
   else if (S.view === 'resident') app.innerHTML = renderResident();
+  else if (S.view === 'stock') app.innerHTML = renderStock();
   else if (S.view === 'psychSetup') app.innerHTML = renderPsychSetup();
   else if (S.view === 'print' && S.print) app.innerHTML = renderPsychPreview();
   prepareSheets();
@@ -1092,7 +1338,7 @@ function addSheetScreenBanner() {
 }
 
 function decorateNavigation(isLog) {
-  var active = !!isLog || S.view === 'home' || S.view === 'house' || S.view === 'psychSetup';
+  var active = !!isLog || S.view === 'stock' || S.view === 'home' || S.view === 'house' || S.view === 'psychSetup';
   if (app.querySelector('section.page')) active = false;
   app.classList.toggle('ui-color', active);
   if (!active) {
@@ -1461,6 +1707,11 @@ app.addEventListener('click', function (e) {
   var act = b.dataset.act, k = b.dataset.k;
   if (S.editing && b.tagName === 'INPUT' && b.type === 'checkbox' && act !== 'toggleRemoved') return;
   switch (act) {
+    case 'showCardex': if (leaveOk()) { S.view = 'resident'; render(); } break;
+    case 'showStock': if (!S.editing) { S.view = 'stock'; stockDirty = false; render(); } break;
+    case 'saveStock': saveStock(k); break;
+    case 'alertStock': S.houseId = b.dataset.h; S.residentId = k; S.view = 'stock'; stockDirty = false; render(); break;
+    case 'alertResident': S.houseId = b.dataset.h; S.residentId = k; S.view = 'resident'; render(); break;
     case 'home': if (leaveOk()) { S.view = 'home'; render(); } break;
     case 'house': if (leaveOk()) { S.houseId = k; S.view = 'house'; render(); } break;
     case 'resident': S.residentId = k; S.view = 'resident'; render(); break;
@@ -1522,6 +1773,9 @@ app.addEventListener('change', function (e) {
 
 function maxOrder(list) { return list.reduce(function (a, x) { return Math.max(a, Number(x.order) || 0); }, 0); }
 function leaveOk() {
+  if (stockSaving) { toast('המלאי נשמר כעת. נסו שוב בעוד רגע.'); return false; }
+  if (S.view === 'stock' && stockDirty && !confirm('יש שינויים במלאי שלא נשמרו. לצאת בלי לשמור?')) return false;
+  stockDirty = false;
   if (S.editing && S.dirty && !confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?')) return false;
   S.editing = false; S.draft = null; S.dirty = false;
   return true;
@@ -1548,6 +1802,9 @@ function save() {
   var healthFund = String(d.healthFund || '').trim();
   if (originalResident && healthFund !== String(originalResident.healthFund || '').trim()) {
     payload.resident.healthFund = healthFund;
+  }
+  if (originalResident && String(d.receivedDate || '') !== String(originalResident.receivedDate || '')) {
+    payload.resident.receivedDate = String(d.receivedDate || '');
   }
   var btn = document.querySelector('[data-act="save"]'); if (btn) btn.disabled = true;
   call('apiSave', payload).then(function (res) {
@@ -1596,7 +1853,7 @@ function reload(manual) {
 }
 
 // auto refresh every 45 seconds, only when not editing
-setInterval(function () { if (S.data && !S.editing && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
+setInterval(function () { if (S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
 
 function bootstrapApp() {
   app.innerHTML = '<div class="msg">טוען…</div>';
@@ -1907,7 +2164,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=8';
+    s.src = './scan.js?v=9';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };

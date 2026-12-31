@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v11';
+const SHELL_CACHE = 'ofek-meds-shell-v12';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,11 +10,11 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
-  './styles.css?v=11',
+  './styles.css?v=12',
   './ui.css',
-  './ui.css?v=11',
-  './pdf.js?v=11',
-  './app.js?v=11',
+  './ui.css?v=12',
+  './pdf.js?v=12',
+  './app.js?v=12',
   './pdf.js',
   './fonts/david-libre-hebrew-400-normal.woff2',
   './fonts/david-libre-hebrew-500-normal.woff2',
@@ -45,7 +45,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
-const RUNTIME_CACHE = 'ofek-meds-scan-v11';
+const RUNTIME_CACHE = 'ofek-meds-scan-v12';
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -72,6 +72,27 @@ self.addEventListener('fetch', (event) => {
         if (resp && resp.ok && resp.type === 'basic') cache.put(req, resp.clone()).catch(() => {});
         return resp;
       })))
+    );
+    return;
+  }
+
+  // Speed fix (v12): cache-first for versioned files (?v=...) and for fonts, logos and icons.
+  // A new release changes the ?v= value and/or the cache name, so updates still arrive.
+  // Page loads (index.html / ./), config.js and ms-callback.html stay network-first below.
+  var isPage = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
+  var versioned = url.searchParams.has('v');
+  var immutableAsset = /\/(fonts|logos)\//.test(url.pathname) || /\/(icon-192\.png|icon-512\.png|apple-touch-icon\.png|favicon-32\.png|favicon\.ico|icon\.svg)$/.test(url.pathname);
+  if (!isPage && (versioned || immutableAsset)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          if (hit) return hit;
+          return fetch(req).then(function (resp) {
+            if (resp && resp.ok && resp.type === 'basic') cache.put(req, resp.clone()).catch(function () {});
+            return resp;
+          });
+        });
+      })
     );
     return;
   }

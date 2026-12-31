@@ -400,6 +400,7 @@ function showReauthBanner(msg) {
     '<button type="button" class="btn small primary" id="reauthBtn">התחברות מחדש</button>';
   b.hidden = false;
   var btn = document.getElementById('reauthBtn');
+  if (btn && !(window.google && google.accounts && google.accounts.id)) loadGisScript();
   if (btn) btn.addEventListener('click', function () {
     if (window.google && google.accounts && google.accounts.id) {
       try {
@@ -421,6 +422,14 @@ function scheduleTokenRefresh() {
   // Refresh 5 minutes before the ~1h ID token expires.
   var ms = Math.max(10000, (authState.exp - 300) * 1000 - Date.now());
   authState.timer = setTimeout(function () {
+    if (!(window.google && google.accounts && google.accounts.id) && isConfigured()) {
+      // Library is loaded on demand (v12); try to load it before deciding to show the banner.
+      loadGisScript().then(function (ok) {
+        if (ok) { initGis(); scheduleTokenRefresh(); }
+        else showReauthBanner();
+      });
+      return;
+    }
     if (window.google && google.accounts && google.accounts.id && isConfigured()) {
       try {
         google.accounts.id.prompt(function (notification) {
@@ -491,6 +500,23 @@ function handleCredential(response) {
   }
 }
 
+// Speed fix (v12): the Google sign-in library is loaded only when a sign-in screen or
+// re-authentication needs it, not on every startup (e.g. when a saved 30-day session exists).
+var gisScriptPromise = null;
+function loadGisScript() {
+  if (window.google && google.accounts && google.accounts.id) return Promise.resolve(true);
+  if (gisScriptPromise) return gisScriptPromise;
+  gisScriptPromise = new Promise(function (resolve) {
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = function () { resolve(!!(window.google && google.accounts && google.accounts.id)); };
+    s.onerror = function () { gisScriptPromise = null; resolve(false); };
+    document.head.appendChild(s);
+  });
+  return gisScriptPromise;
+}
+
 function initGis() {
   if (authState.gisReady || !isConfigured()) return;
   if (!(window.google && google.accounts && google.accounts.id)) return;
@@ -529,6 +555,7 @@ function renderSignIn(errorMessage) {
   if (alt) alt.addEventListener('click', startOidcRedirect);
 
   function mountGisButton(tries) {
+    if (!(window.google && google.accounts && google.accounts.id) && tries === 40) loadGisScript();
     if (window.google && google.accounts && google.accounts.id) {
       initGis();
       var slot = document.getElementById('gisButton');
@@ -1055,6 +1082,8 @@ function createAndSharePdf(p, html, printing) {
   });
 
   Promise.resolve().then(function () {
+    return loadPdfScript();
+  }).then(function () {
     if (!window.OFEK_PDF) throw new Error('רכיב ההדפסה לא נטען');
     return window.OFEK_PDF.generate(html, name, {
       cancelled: function () { return job.cancelled; },
@@ -1143,9 +1172,16 @@ function preloadPrintAssets() {
     var im = new Image();
     im.src = logo(k);
   });
-  if (isIOS() && window.OFEK_PDF) window.OFEK_PDF.preload();
+  if (isIOS()) loadPdfScript().then(function (p) { p.preload(); }, function () {});
 }
-setTimeout(preloadPrintAssets, 0);
+// Speed fix (v12): print assets (logos, fonts, PDF resources) are preloaded only after the
+// data has loaded, not on the sign-in screen. Print/PDF output is unchanged.
+var printAssetsPreloaded = false;
+function preloadPrintAssetsOnce() {
+  if (printAssetsPreloaded) return;
+  printAssetsPreloaded = true;
+  setTimeout(preloadPrintAssets, 0);
+}
 
 // ------------------------------------------------------------ views
 function bar(inner) { return '<div class="bar noprint">' + inner + '</div>'; }
@@ -1898,7 +1934,11 @@ function reload(manual) {
 }
 
 // auto refresh every 45 seconds, only when not editing
-setInterval(function () { if (S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
+function autoRefreshAllowed() {
+  return !!(S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup');
+}
+setInterval(function () { if (!document.hidden && autoRefreshAllowed()) reload(false); }, 45000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden && autoRefreshAllowed()) reload(false); });
 
 function bootstrapApp() {
   app.innerHTML = loadingUiHtml();
@@ -1909,6 +1949,7 @@ function bootstrapApp() {
       return denied(res.email);
     }
     S.data = res; S.email = res.email || ''; S.canEdit = res.canEdit !== false;
+    preloadPrintAssetsOnce();
     if (window.LOCAL_START) window.LOCAL_START(S, render);
     render();
   }).catch(function (e) {
@@ -1943,6 +1984,7 @@ if (LOCAL) {
 // ------------------------------------------------------------ signed psychiatrist forms
 var signedDialog = null;
 var signedLists = Object.create(null);
+var signedVisitRid = null; // resident whose signed-forms list was requested for the current visit
 var signedUrls = [];
 
 function signedEnabled() { return !!(S.data && S.data.signedFormsEnabled); }
@@ -2141,6 +2183,7 @@ function signedIsRgbJpeg(bytes) {
   return false;
 }
 async function signedMakePdf(pages) {
+  await loadPdfScript();
   var limit = 4800000;
   if (pages.length === 1 && pages[0].pdf) {
     if (pages[0].file.size > 5 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מ-5MB. בחרו קובץ קטן יותר או צלמו את העמודים.');
@@ -2203,13 +2246,28 @@ async function signedMakePdf(pages) {
   throw new Error('הקובץ גדול מדי גם לאחר דחיסה. העלו פחות עמודים בכל פעם.');
 }
 
+var pdfScriptPromise = null;
+function loadPdfScript() {
+  if (window.OFEK_PDF) return Promise.resolve(window.OFEK_PDF);
+  if (pdfScriptPromise) return pdfScriptPromise;
+  pdfScriptPromise = new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = './pdf.js?v=12';
+    s.async = true;
+    s.onload = function () { window.OFEK_PDF ? resolve(window.OFEK_PDF) : reject(new Error('רכיב ההדפסה לא נטען')); };
+    s.onerror = function () { pdfScriptPromise = null; reject(new Error('רכיב ההדפסה לא נטען')); };
+    document.head.appendChild(s);
+  });
+  return pdfScriptPromise;
+}
+
 var scanScriptPromise = null;
 function loadScanScript() {
   if (window.OFEK_SCAN) return Promise.resolve(window.OFEK_SCAN);
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=11';
+    s.src = './scan.js?v=12';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };
@@ -2711,8 +2769,15 @@ function decorateSignedForms() {
     panel.appendChild(actions);
     panel.appendChild(signedEl('div', null, 'signed-list'));
     app.appendChild(panel);
-    // Cached only in memory; refreshed when navigating to the resident.
-    loadSignedList(h.id, r.id, true);
+    // Cached only in memory; requested once per visit to the resident (not on every redraw,
+    // e.g. the 45-second auto refresh). "רענון רשימה" and upload completion still force a reload.
+    var newVisit = signedVisitRid !== r.id;
+    signedVisitRid = r.id;
+    loadSignedList(h.id, r.id, newVisit);
+  }
+  if (S.view !== 'resident' || S.editing) signedVisitRid = null;
+  if (S.view === 'resident' && !S.editing) {
+    // resident panel handled above
   } else if ((S.view === 'psychSetup' || (S.view === 'print' && S.print && S.print.kind === 'psych')) && S.canEdit) {
     var ph = S.view === 'print' ? S.print.houseId : S.houseId;
     var box = signedEl('div', null, 'signed-top noprint');

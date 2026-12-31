@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v9';
+const SHELL_CACHE = 'ofek-meds-shell-v10';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,9 +10,11 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
-  './styles.css?v=9',
-  './pdf.js?v=9',
-  './app.js?v=9',
+  './styles.css?v=10',
+  './ui.css',
+  './ui.css?v=10',
+  './pdf.js?v=10',
+  './app.js?v=10',
   './pdf.js',
   './fonts/david-libre-hebrew-400-normal.woff2',
   './fonts/david-libre-hebrew-500-normal.woff2',
@@ -43,7 +45,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
-const RUNTIME_CACHE = 'ofek-meds-scan-v9';
+const RUNTIME_CACHE = 'ofek-meds-scan-v10';
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(

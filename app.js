@@ -146,7 +146,7 @@ function renderStock() {
     '</b><span class="sp"></span>' + (editable ? '' : '<span class="status">צפייה בלבד</span>') + '<button class="btn" data-act="reload">רענון</button>');
   out += '<div class="wrap stock-screen" dir="rtl">' + residentTabs('stock') + '<h1>מלאי תרופות - <bdi>' + esc(r.name) + '</bdi></h1>';
   var groups = stockGroups(r);
-  if (!groups.length) out += '<p>אין תרופות בקרדקס.</p>';
+  if (!groups.length) out += '<p class="ui-empty">אין תרופות בקרדקס.</p>';
   groups.forEach(function (g, i) {
     var s = g.stock;
     out += '<section class="stock-item' + (g.low ? ' stock-low' : '') + '" data-stock-index="' + i + '">' +
@@ -1119,10 +1119,11 @@ function renderHome() {
     out += '<div class="fw">' + esc(fw) + '</div><div class="houses">';
     houses().filter(function (h) { return h.framework === fw; }).forEach(function (h) {
       var n = h.residents.filter(function (r) { return !r.removed; }).length;
-      out += '<div class="house-card" data-act="house" data-k="' + esc(h.id) + '"><img alt="" src="' + logo(h.logo) + '"><div class="nm">' + esc(h.name) + '</div><div>' + n + ' דיירים</div></div>';
+      out += '<div class="house-card" data-act="house" data-k="' + esc(h.id) + '"><img alt="" src="' + logo(h.logo) + '"><div class="nm">' + esc(h.name) + '</div><div class="house-count"><span>' + n + ' דיירים</span><span class="house-alerts">' + houseAlertBadges(h) + '</span></div></div>';
     });
     out += '</div>';
   });
+  if (!houses().length) out += '<div class="ui-empty">אין בתים זמינים להצגה.</div>';
   out += '<p style="text-align:center;color:#678">עודכן לאחרונה בטעינה: ' + esc(S.data.loadedAt || '') + '</p></div>';
   return out;
 }
@@ -1141,6 +1142,7 @@ function renderHouse() {
     if (r.removed && !S.showRemoved) return;
     out += '<div class="ritem' + (r.removed ? ' removed' : '') + '" data-act="resident" data-k="' + esc(r.id) + '"><span class="num">' + (i + 1) + '</span><span>' + esc(r.name) + '</span><span class="meta">' + esc(r.idNumber) + '</span>' + residentBadges(r) + '</div>';
   });
+  if (!h.residents.some(function (r) { return !r.removed || S.showRemoved; })) out += '<div class="ui-empty">אין דיירים להצגה בבית הזה.</div>';
   out += '</div></div>';
   return out;
 }
@@ -1304,6 +1306,7 @@ function render() {
   prepareSheets();
   decorateNavigation();
   decorateSignedForms();
+  decorateUiIcons(app);
   window.scrollTo(0, 0);
 }
 
@@ -1856,7 +1859,7 @@ function reload(manual) {
 setInterval(function () { if (S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
 
 function bootstrapApp() {
-  app.innerHTML = '<div class="msg">טוען…</div>';
+  app.innerHTML = loadingUiHtml();
   call('apiBootstrap').then(function (res) {
     if (!res.ok) {
       if (sessionEnded(res)) return; // sign-in screen with the reason is already shown
@@ -2164,7 +2167,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=9';
+    s.src = './scan.js?v=10';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };
@@ -2563,9 +2566,10 @@ function drawSignedList(hid, rid) {
   var box = panel.querySelector('.signed-list');
   var entry = signedLists[rid];
   box.textContent = '';
-  if (!entry || entry.loading) { box.textContent = 'טוען טפסים חתומים…'; return; }
+  if (!entry || entry.loading) { box.className='signed-list ui-inline-loading'; box.textContent = 'טוען טפסים חתומים…'; return; }
+  box.className='signed-list';
   if (entry.error) { box.textContent = entry.error; return; }
-  if (!entry.forms.length) { box.textContent = 'אין עדיין טפסים חתומים.'; return; }
+  if (!entry.forms.length) { box.appendChild(signedEl('div', 'אין עדיין טפסים חתומים.', 'ui-empty')); return; }
   entry.forms.forEach(function (f) {
     var b = signedButton('', function () { openSignedForm(rid, f); }, 'btn signed-item');
     var dt = signedEl('span', 'תאריך ביקור: ' + f.visitDate);
@@ -2664,6 +2668,85 @@ function decorateSignedForms() {
     else app.insertBefore(box, app.firstChild);
   }
 }
+
+// Screen-only visual enhancements. Printable pages are generated separately.
+var UI_ICONS = {
+  print: '<path d="M6 9V3h12v6"/><path d="M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/>',
+  share: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
+  scan: '<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3M7 12h10"/>',
+  stock: '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/>',
+  cardex: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>',
+  edit: '<path d="m16 3 5 5-12 12-6 1 1-6L16 3zM13 6l5 5"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  log: '<path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6M9 7h3"/>',
+  reload: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 18 17"/>',
+  save: '<path d="M5 3h12l4 4v14H3V3h2zM7 3v6h10V3M7 21v-8h10v8"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  psych: '<path d="M20 12a7 7 0 0 1-7 7H8l-5 2 1.5-5A7 7 0 1 1 20 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/>'
+};
+function uiIcon(name) {
+  var span = document.createElement('span');
+  span.className = 'ui-icon noprint';
+  span.setAttribute('aria-hidden', 'true');
+  span.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + UI_ICONS[name] + '</svg>';
+  return span;
+}
+var UI_ACTIONS = {
+  printResident:'print', printHouse:'print', printAgain:'print', psychMake:'print',
+  shareResident:'share', sharePsych:'share', showStock:'stock', showCardex:'cardex',
+  edit:'edit', signOut:'logout', log:'log', reload:'reload', save:'save', saveStock:'save',
+  cancelEdit:'close', psychSetup:'psych'
+};
+function decorateUiIcons(root) {
+  if (!root || !root.querySelectorAll) return;
+  var list = Array.prototype.slice.call(root.querySelectorAll('button'));
+  if (root.matches && root.matches('button')) list.unshift(root);
+  list.forEach(function (b) {
+    if (b.closest('.page,#direct-print-fallback,#pdf-stage') || b.querySelector('.ui-icon')) return;
+    var name = UI_ACTIONS[b.dataset.act];
+    if (!name && b.classList.contains('signed-scan')) name = 'scan';
+    if (name) b.insertBefore(uiIcon(name), b.firstChild);
+  });
+  Array.prototype.forEach.call(root.querySelectorAll('[data-act="house"]:not(button),[data-act="resident"],[data-act="alertStock"],[data-act="alertResident"]'), function (el) {
+    if (!el.closest('.page')) el.setAttribute('tabindex', '0');
+  });
+}
+function loadingUiHtml() {
+  return '<div class="ui-loading" role="status" aria-live="polite"><div class="ui-loading-head"></div><div class="ui-loading-body">' +
+    '<div class="msg">טוען…</div><div class="ui-skeleton" aria-hidden="true"></div>' +
+    '<div class="ui-skeleton" aria-hidden="true"></div><div class="ui-skeleton" aria-hidden="true"></div></div></div>';
+}
+function houseAlertBadges(h) {
+  var low = 0, due = 0, soon = 0;
+  h.residents.forEach(function (r) {
+    if (r.removed) return;
+    low += lowStock(r).length;
+    var rx = rxAlert(r);
+    if (rx) { if (rx.level === 'due') due++; else soon++; }
+  });
+  var out = '';
+  if (low) out += '<span class="care-badge care-red">מלאי נמוך (' + low + ')</span>';
+  if (due) out += '<span class="care-badge care-red">חידוש מרשם (' + due + ')</span>';
+  if (soon) out += '<span class="care-badge care-orange">חידוש בקרוב (' + soon + ')</span>';
+  return out;
+}
+var uiObserver = new MutationObserver(function (records) {
+  for (var i = 0; i < records.length; i++) {
+    var t = records[i].target;
+    if (t.nodeType === 1 && t.matches && t.matches('button.signed-scan')) decorateUiIcons(t);
+    var added = records[i].addedNodes;
+    for (var j = 0; j < added.length; j++) {
+      if (added[j].nodeType === 1) decorateUiIcons(added[j]);
+    }
+  }
+});
+uiObserver.observe(document.body, { childList: true, subtree: true });
+app.addEventListener('keydown', function (e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.house-card,.ritem[data-act="resident"]')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
 
 window.__S = S;
 })();

@@ -1,0 +1,416 @@
+/* On-screen design system. This stylesheet is never used for print or PDF export. */
+@media screen {
+html body {
+ --ui-teal:#0B5A4A; --ui-teal-deep:#073F35; --ui-teal-soft:#EDF5F1;
+ --ui-gold:#D9A441; --ui-gold-soft:#FCF5E5; --ui-bg:#F8F5ED;
+ --ui-surface:#FFFFFF; --ui-ink:#1D302A; --ui-muted:#5D6C65;
+ --ui-line:#E5E2D7; --ui-border:#D8E3DC; --ui-radius:16px;
+ --ui-space:8px; --ui-shadow:0 1px 2px rgba(25,48,39,.05),0 8px 24px -8px rgba(25,48,39,.14),0 2px 6px rgba(25,48,39,.04);
+ --ui-shadow-hover:0 2px 4px rgba(25,48,39,.06),0 14px 32px -10px rgba(25,48,39,.22);
+ --ui-font:'David Libre','David',serif;
+ background:var(--ui-bg); color:var(--ui-ink);
+}
+html{background:#F8F5ED}
+html body #app{min-height:100vh;background:var(--ui-bg);padding-bottom:32px;direction:rtl}
+
+/* Headers */
+html body #app .nav-banner{
+ background:linear-gradient(120deg,#073F35 0%,#0B5A4A 58%,#0E6653 100%);
+ border-bottom:3px solid var(--ui-gold);
+ padding-top:calc(32px + env(safe-area-inset-top,0px))!important;
+ padding-bottom:24px!important;
+ margin:calc(-1 * env(safe-area-inset-top,0px)) 0 0!important;
+ box-shadow:0 4px 16px rgba(7,63,53,.12);
+}
+html body #app .nav-banner-inner{max-width:960px;gap:16px}
+html body #app .nav-banner-inner>div:last-child{min-width:0}
+html body #app .nav-logo{background:#fff;border-radius:12px;padding:8px;box-shadow:0 3px 10px rgba(0,0,0,.12),0 0 0 1px rgba(255,255,255,.25)}
+html body #app .nav-logo img{width:96px;height:64px;object-fit:contain;image-rendering:auto}
+html body #app .nav-banner-title{font-size:32px;line-height:1.15;color:#fff;overflow-wrap:anywhere}
+html body #app .nav-banner-sub{font-size:17px;color:#F3E5C4;margin-top:4px;overflow-wrap:anywhere}
+body:has(#app)::before{background:#0B5A4A}
+
+/* Toolbar */
+html body #app > .bar{
+ position:sticky!important;top:env(safe-area-inset-top,0px);z-index:20;
+ background:rgba(255,253,248,.88)!important;
+ -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+ border-bottom:1px solid var(--ui-line);box-shadow:0 2px 10px rgba(25,48,39,.04);
+ padding:8px 16px!important;gap:8px;
+}
+html body #app > .bar .nav-bar-inner{max-width:960px;padding-left:0;padding-right:0;gap:8px}
+html body #app .bar>b{color:var(--ui-teal);font-size:21px;overflow-wrap:anywhere}
+html body #app .bar .who{color:var(--ui-muted);font-size:15px;direction:ltr;text-align:right}
+html body #app .bar .status{color:var(--ui-muted);font-size:16px}
+html body #app .bar .status.dirty{color:#8C5700;background:var(--ui-gold-soft);padding:4px 8px;border-radius:8px}
+
+/* Buttons */
+html body .btn{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ min-height:44px;padding:8px 16px;border:1px solid #B9CFC5;border-radius:12px;
+ background:#fff;background-image:none;color:var(--ui-teal);font-family:var(--ui-font);
+ font-size:17px;font-weight:700;line-height:1.25;text-align:center;box-shadow:0 1px 2px rgba(25,48,39,.05);
+ transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease;
+ -webkit-tap-highlight-color:transparent;max-width:100%;overflow-wrap:anywhere;
+}
+html body .btn:hover:not(:disabled){background:#F0F6F2;border-color:var(--ui-teal)}
+html body .btn.primary{background:linear-gradient(180deg,#0D604F,#0B5A4A);border-color:var(--ui-teal);color:#fff;box-shadow:0 1px 2px rgba(7,63,53,.18),0 4px 10px -4px rgba(7,63,53,.4)}
+html body .btn.primary:hover:not(:disabled){background:#08483B;border-color:#08483B}
+html body .btn.warn{color:#A4262C;border-color:#E1B8B5;background:#fffdfb}
+html body .btn.warn:hover:not(:disabled){background:#FFF1EE}
+html body .btn:disabled{opacity:1;background:#EEEDE7;border-color:#DEDDD4;color:#777E78;box-shadow:none;cursor:default}
+html body .btn:active:not(:disabled){transform:translateY(1px)}
+html body .btn.small{min-height:36px;padding:4px 8px;font-size:15px;border-radius:8px}
+.ui-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:18px;height:18px;line-height:0}
+.ui-icon svg{display:block;width:100%;height:100%}
+
+html body :is(button,a,input,select,textarea,[tabindex]):focus-visible{
+ outline:3px solid var(--ui-gold)!important;outline-offset:3px;
+ box-shadow:0 0 0 6px rgba(11,90,74,.12);
+}
+html body :is(.add-resident-panel,.signed-panel,.stock-controls,.panel,.health-fund-controls,.rx-edit) :is(input,select,textarea):focus,
+html body #app .reason:focus{
+ border-color:var(--ui-teal);outline:2px solid var(--ui-gold)!important;outline-offset:1px;
+}
+
+/* Layout and home */
+html body #app .wrap{max-width:960px;margin-top:24px;margin-bottom:24px;padding-left:16px;padding-right:16px}
+html body #app.ui-color .fw{display:flex;align-items:center;gap:16px;margin:24px 0 16px;padding:0;border:0;font-size:24px;line-height:1.3;color:var(--ui-teal)}
+html body #app.ui-color .fw::before{content:"";width:4px;height:24px;border-radius:4px;background:var(--ui-gold);flex:none}
+html body #app.ui-color .fw::after{content:"";height:1px;background:var(--ui-line);flex:1}
+html body #app.ui-color .home .houses{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+html body #app.ui-color .house-card{
+ display:flex;flex-direction:column;align-items:stretch;text-align:right;min-width:0;
+ background:var(--ui-surface);border:1px solid var(--ui-line);border-radius:var(--ui-radius);
+ padding:0;overflow:hidden;box-shadow:var(--ui-shadow);
+ transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease;
+}
+html body #app.ui-color .house-card::before{height:3px;background:var(--house-accent,var(--ui-teal))}
+html body #app.ui-color .house-card img{display:block;width:100%;height:112px;padding:16px;background:#fff;object-fit:contain}
+html body #app.ui-color .house-card .nm{background:none;margin:0;padding:8px 16px 8px;font-size:24px;line-height:1.2;overflow-wrap:anywhere}
+html body #app.ui-color .house-card > .house-count{display:flex;flex-direction:column;align-items:flex-start;gap:8px;background:#fff;padding:0 16px 16px;color:var(--ui-muted);font-size:17px;flex:1}
+html body #app .house-alerts{display:flex;flex-wrap:wrap;gap:8px}
+html body #app .house-alerts:empty{display:none}
+@media (hover:hover){
+ html body #app.ui-color .house-card:hover{transform:translateY(-2px);box-shadow:var(--ui-shadow-hover);border-color:#B8CFC4}
+}
+html body #app .home>p{color:var(--ui-muted)!important;font-size:15px;font-variant-numeric:tabular-nums}
+
+/* Alerts */
+html body #app .home-alerts{margin:0 0 24px;gap:16px}
+@media (min-width:821px){
+ html body #app .home-alerts{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+ html body #app .home-alerts>.care-panel:only-child{grid-column:1/-1}
+}
+html body #app.ui-color .care-panel{background:#fff;border:1px solid var(--ui-line);border-top:3px solid var(--ui-gold);border-radius:var(--ui-radius);padding:16px;box-shadow:var(--ui-shadow)}
+html body #app.ui-color .care-panel-red{border-top-color:#C97062}
+html body #app .care-panel h2{font-size:22px;line-height:1.25;margin:0 0 8px;color:#80551A}
+html body #app .care-panel-red h2{color:#983D30}
+html body #app .care-panel ul{gap:8px}
+html body #app .care-panel li{background:#FBF7F1;border:0;border-radius:12px}
+html body #app .care-panel li.care-orange{background:#FFF8EA;color:#8A510C}
+html body #app .care-panel li.care-red{background:#FDF2EF;color:#9D3D30}
+html body #app .care-link{padding:8px 16px;min-height:44px;font-size:16px;line-height:1.35;border-radius:12px;transition:background-color .16s ease}
+html body #app .care-link b{font-size:18px}
+html body #app .care-link:hover{background:rgba(255,255,255,.55)}
+html body #app .care-detail{font-size:15px;margin-top:4px;font-variant-numeric:tabular-nums}
+html body #app .care-badge{font-size:14px;line-height:1.4;padding:4px 8px;border-radius:999px;font-weight:700}
+html body #app .care-red.care-badge{background:#FBECE8;color:#9D3D30;box-shadow:inset 0 0 0 1px #F0D5CE}
+html body #app .care-orange.care-badge{background:#FCF1D9;color:#85510D;box-shadow:inset 0 0 0 1px #EEDDB8}
+
+/* Resident list */
+html body #app.ui-color .rlist{border:0;background:none;box-shadow:none;overflow:visible;padding:0;display:grid;gap:8px}
+html body #app.ui-color .rlist::before{display:none}
+html body #app.ui-color .ritem{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:8px 16px;align-items:center;min-height:72px;padding:16px;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);font-size:22px;transition:box-shadow .16s ease,border-color .16s ease}
+html body #app.ui-color .ritem:hover{background:#FFFDF8;border-color:#B8CFC4}
+html body #app.ui-color .ritem .num{flex:none;width:40px;height:40px;background:var(--ui-teal-soft);color:var(--ui-teal);font-size:18px;font-variant-numeric:tabular-nums}
+html body #app .ritem>span:nth-child(2){color:var(--ui-ink);font-weight:700;line-height:1.25}
+html body #app.ui-color .ritem .meta{color:var(--ui-muted);font-size:16px;font-variant-numeric:tabular-nums;margin:0}
+html body #app .ritem>.care-badge{grid-column:2 / -1;justify-self:start}
+html body #app.ui-color .rlist>.ui-empty{border:1px dashed #D4D1C4}
+html body #app .ritem{display:flex;flex-wrap:wrap}
+html body #app.ui-color .ritem .meta{margin-right:auto}
+
+/* Resident tabs and screen cardex */
+html body #app .resident-tabs{width:calc(100% - 32px);max-width:928px;margin:16px auto 0;padding:4px;gap:4px;background:#ECE8DC;border:1px solid #E3DFD1;border-radius:14px}
+html body #app .resident-tabs .btn{flex:1 1 0;border-color:transparent;background:transparent;box-shadow:none;border-radius:10px;color:#52645B}
+html body #app .resident-tabs .btn.primary{background:#fff;color:var(--ui-teal);border-color:#E5E0D2;box-shadow:0 1px 4px rgba(25,48,39,.12)}
+html body #app .stock-screen .resident-tabs{width:100%;margin:0 0 24px;max-width:none}
+
+html body #app .sheet-frame{border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);background:#fff;box-sizing:content-box}
+html body #app .sheet-frame .page{border-radius:var(--ui-radius);box-shadow:none}
+@media (min-width:821px){
+ html body #app .sheet-frame{margin:16px auto 24px}
+ html body #app .sheet-frame .page:not(.cover){min-height:0;padding:32px}
+ html body #app .sheet-frame .page .details .n{font-size:30px;line-height:1.25}
+ html body #app .sheet-frame .page .details{font-size:18px}
+ html body #app .sheet-frame .page .details :is(.d,.b,.health-fund){font-size:17px}
+ html body #app .sheet-frame .page table.meds td{font-size:18px;padding:8px 12px}
+ html body #app .sheet-frame .page table.meds th{font-size:17px;padding:8px 12px}
+ html body #app .sheet-frame .page .rx-box{font-size:17px}
+}
+html body #app .sheet-frame .page .hdr{border-bottom:1px solid var(--ui-line);padding-bottom:16px!important}
+html body #app .sheet-frame .page > .gap{height:16px}
+html body #app .sheet-frame .page > .gap.s{height:16px}
+html body #app .sheet-frame .page > .details{
+ background:linear-gradient(180deg,#F2F7F3,#F8FAF6);border:1px solid #DCE7DF;border-radius:14px;
+ padding:16px;line-height:1.4;overflow-wrap:anywhere;
+}
+html body #app .sheet-frame .page .details .n{color:var(--ui-teal);margin:4px 0 8px}
+html body #app .sheet-frame .page .details .d{color:var(--ui-muted)}
+html body #app .sheet-frame .page .details :is(.d,.b){font-variant-numeric:tabular-nums}
+html body #app .sheet-frame .page .details .b{color:#43574E}
+html body #app .sheet-frame .page > .rx-box{
+ margin-top:8px;padding:8px 16px;border:1px solid #EBDDBB;border-radius:12px;
+ background:var(--ui-gold-soft);color:#4E4430;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+html body #app .sheet-frame .page > .rx-box b{color:#705013}
+html body #app .sheet-frame .page table.meds{border-collapse:separate;border-spacing:0;border:1px solid #DDE5DE;border-radius:12px;overflow:hidden;font-variant-numeric:tabular-nums}
+html body #app .sheet-frame .page table.meds th{background:var(--ui-teal);color:#fff;border:0;border-bottom:2px solid var(--ui-gold);font-weight:700}
+html body #app .sheet-frame .page table.meds td{background-image:linear-gradient(rgba(255,255,255,.38),rgba(255,255,255,.38));border:0;border-bottom:1px solid #E7EAE3;line-height:1.4}
+html body #app .sheet-frame .page table.meds tbody tr:last-child td{border-bottom:0}
+html body #app .sheet-frame .page table.meds td.part{color:#294D40}
+html body #app .sheet-frame .page table.meds [data-mf="drug"]{font-weight:500;color:var(--ui-ink)}
+html body #app .sheet-frame .page table.meds :is([data-mf="time"],[data-mf="dose"]){font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+html body #app .sheet-frame .page > .notes,html body #app .sheet-frame .page .status-box{border-radius:12px;border:1px solid #EBDDBB;background:#FFF9EA;padding:16px}
+html body #app .sheet-frame .page .status-box{border-color:#DCE7DF;background:#F3F8F5}
+html body #app .sheet-frame .page .notes .ln{line-height:1.45}
+
+/* Editing */
+html body #app .editbar{width:calc(100% - 32px);max-width:960px;padding:16px;margin:16px auto 0;gap:8px;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);align-items:center}
+html body #app .editbar label{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--ui-muted);font-size:16px}
+html body #app .sheet-frame .page.editing [contenteditable]{outline:1px dashed #8FB2A5;outline-offset:-1px;border-radius:4px;background:rgba(255,255,255,.55)}
+html body #app .sheet-frame .page.editing [contenteditable]:focus{outline:2px solid var(--ui-gold)!important;background:#FFFDF4}
+html body #app .sheet-frame .page.editing table.meds td.tools{background:#fff;background-image:none}
+html body #app .sheet-frame .page.editing table.meds th.tools{background:var(--ui-teal);border-bottom:2px solid var(--ui-gold)}
+html body #app .sheet-frame .page.editing .remove-med{width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;font-size:14px}
+html body #app .sheet-frame .page.editing table.meds [data-act="restoreMed"]{font-size:13px;padding:2px;min-height:28px}
+
+/* Forms */
+html body :is(.add-resident-panel input,.add-resident-panel select,.stock-controls input,.stock-controls select,.panel input:not([type=checkbox]):not([type=radio]),.panel select,.signed-panel input:not([type=checkbox]):not([type=radio]),.signed-panel select,.health-fund-controls input,.health-fund-controls select,.rx-edit input,.reason),
+html body textarea{
+ min-height:46px;border:1px solid #CDD9D1;border-radius:10px;background-color:#fff;color:var(--ui-ink);
+ font-size:17px;font-variant-numeric:tabular-nums;transition:border-color .16s ease,box-shadow .16s ease;
+}
+html body :is(input[type=checkbox],input[type=radio]){accent-color:var(--ui-teal)}
+
+/* Stock */
+html body #app .stock-screen h1{font-size:27px;line-height:1.25;color:var(--ui-teal);margin:16px 0}
+html body #app .stock-item{padding:16px;margin-bottom:16px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);background:#fff}
+html body #app .stock-item.stock-low{border-color:#E8C6BD;border-right:4px solid #BF6959;background:#FFFBF9;color:#9D3D30}
+html body #app .stock-title{justify-content:space-between;gap:8px}
+html body #app .stock-title h2{font-size:23px;line-height:1.25;color:var(--ui-teal)}
+html body #app .stock-low .stock-title h2{color:#9D3D30}
+html body #app .stock-doses{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:8px 0 16px}
+html body #app .stock-doses li{background:#F5F4ED;border-radius:8px;padding:4px 8px;font-size:15px;color:var(--ui-muted);font-variant-numeric:tabular-nums;max-width:100%}
+html body #app .stock-summary{font-size:17px;padding:8px 0;border-top:1px solid var(--ui-line);border-bottom:1px solid var(--ui-line);margin:8px 0 16px;font-variant-numeric:tabular-nums}
+html body #app .stock-controls{gap:8px 16px}
+html body #app .stock-controls label{font-size:16px;font-weight:700;color:#43574E;gap:4px}
+html body #app .stock-updated{font-size:14px;margin-top:8px;color:var(--ui-muted)}
+
+/* Dialogs, signed forms and scanner */
+html body :is(.add-resident-dialog,.signed-overlay,.pdf-dialog,.description-dialog){background:rgba(9,35,29,.48)}
+html body :is(.add-resident-panel,.signed-panel,.pdf-dialog-panel,.description-panel){
+ background:#fff;border:1px solid var(--ui-line);border-top:4px solid var(--ui-teal);border-radius:16px;
+ padding:24px;box-shadow:0 24px 64px -12px rgba(5,30,23,.35),0 4px 12px rgba(5,30,23,.08);
+ font-family:var(--ui-font);max-width:calc(100vw - 16px);
+}
+html body :is(.add-resident-panel,.pdf-dialog-panel) {max-width:480px}
+html body .signed-panel{max-width:min(760px,calc(100vw - 16px))}
+html body .description-panel{max-width:min(600px,calc(100vw - 16px))}
+html body :is(.add-resident-panel h2,.signed-head h2){color:var(--ui-teal);font-size:26px;line-height:1.25}
+html body .add-resident-panel h2{border-bottom:1px solid var(--ui-line);padding-bottom:16px;overflow-wrap:anywhere}
+html body .signed-head{top:-24px;padding-top:16px;margin-top:-24px;background:#fff;gap:8px}
+html body .add-resident-panel label{font-size:17px;margin-top:16px}
+html body .add-resident-warning{background:var(--ui-gold-soft);border-color:#EBDDBB;border-radius:12px}
+html body :is(.panel.psych-setup,#app .signed-forms){background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);padding:24px}
+html body #app :is(.signed-top,.signed-forms){font-family:var(--ui-font);max-width:960px}
+html body #app > .signed-top{padding:8px 16px 0;margin:0 auto;display:flex;justify-content:flex-end;gap:8px}
+html body #app > .signed-forms{width:calc(100% - 32px);margin:16px auto 24px}
+html body .signed-page{border-color:var(--ui-border);border-radius:12px;padding:8px;background:#FCFBF7}
+html body .signed-page img{border-radius:8px}
+html body .scan-overlay{background:linear-gradient(180deg,#073F35,#062E27);font-family:var(--ui-font)}
+html body .scan-head{padding:16px 4px 8px;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:8px}
+html body .scan-head h2{font-size:25px}
+html body .scan-stage{border-radius:16px;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
+html body .scan-filters{gap:8px;flex-wrap:wrap;justify-content:center}
+html body .scan-overlay .scan-filter.active{background:var(--ui-gold);border-color:var(--ui-gold);color:#2D281A}
+html body .auth-screen{background:var(--ui-bg)}
+html body .auth-card{border:1px solid var(--ui-line);border-top:4px solid var(--ui-teal);border-radius:16px;padding:32px 24px;box-shadow:var(--ui-shadow)}
+html body #app.ui-color .panel.psych-setup h2{border-bottom:1px solid var(--ui-line)}
+html body #app.ui-color .panel.psych-setup .checks label{min-height:44px;border-radius:10px;padding:8px}
+html body .toast{background:#123F34;border-radius:12px;padding:8px 16px;box-shadow:var(--ui-shadow-hover);font-size:17px}
+html body .toast.err{background:#963D32}
+html body #app.ui-color .logtable{font-variant-numeric:tabular-nums}
+html body #app.ui-color .logtable td{padding:8px;font-size:16px}
+html body #app.ui-color .logtable th{padding:8px;font-size:16px}
+
+/* Loading and empty states */
+html body .ui-loading-head{height:136px;background:linear-gradient(120deg,#073F35,#0B5A4A);border-bottom:3px solid var(--ui-gold)}
+html body .ui-loading-body{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
+html body .ui-loading .msg{padding:8px;font-size:17px;color:var(--ui-muted);text-align:right}
+html body .ui-skeleton{height:112px;border-radius:16px;border:1px solid var(--ui-line);background:linear-gradient(90deg,#EEEBE1 25%,#F7F4EC 50%,#EEEBE1 75%);background-size:200% 100%;animation:ui-shimmer 1.6s linear infinite}
+html body .ui-inline-loading{padding-top:8px;color:var(--ui-muted)}
+html body .ui-inline-loading::after{content:"";display:block;height:48px;margin-top:8px;border-radius:10px;background:linear-gradient(90deg,#EEEBE1 25%,#F7F4EC 50%,#EEEBE1 75%);background-size:200% 100%;animation:ui-shimmer 1.6s linear infinite}
+html body .ui-empty{padding:24px 16px;border:1px dashed #D6D3C6;border-radius:12px;background:#FCFBF7;color:var(--ui-muted);text-align:center;font-size:18px;line-height:1.4}
+@keyframes ui-shimmer{from{background-position:200% 0}to{background-position:0 0}}
+
+@media (max-width:820px){
+ html body #app .nav-banner{padding-top:calc(44px + env(safe-area-inset-top,0px))!important;padding-bottom:24px!important}
+ html body #app .nav-banner-inner{gap:12px}
+ html body #app .nav-logo{padding:4px 8px}
+ html body #app .nav-logo img{width:76px;height:56px}
+ html body #app .nav-banner-title{font-size:28px;line-height:1.2}
+ html body #app .nav-banner-sub{font-size:16px}
+ html body #app > .bar{padding:8px 16px!important}
+ html body #app > .bar .nav-bar-inner{padding:0}
+ html body #app > .bar .btn{padding:8px;font-size:16px;gap:4px}
+ html body #app.ui-color .home .houses{grid-template-columns:minmax(0,1fr);gap:8px}
+ html body #app.ui-color .house-card{display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:auto 1fr;align-items:center}
+ html body #app.ui-color .house-card img{grid-column:1;grid-row:1/3;height:88px;padding:8px}
+ html body #app.ui-color .house-card .nm{grid-column:2;padding:16px 8px 4px 16px;font-size:23px;align-self:end}
+ html body #app.ui-color .house-card > .house-count{grid-column:2;padding:0 8px 16px 16px;align-self:start;font-size:16px}
+ html body #app .wrap{margin-top:16px;margin-bottom:16px}
+ html body #app.ui-color .ritem{padding:16px 12px;gap:8px;font-size:21px}
+ html body #app.ui-color .ritem .num{width:32px;height:32px;flex-basis:32px;font-size:17px}
+ html body #app.ui-color .ritem>span:nth-child(2){flex:1 1 calc(100% - 48px);min-width:0}
+ html body #app.ui-color .ritem .meta{flex:0 0 auto;margin:0 40px 0 auto}
+ html body #app .sheet-frame{margin:16px 8px;border-radius:16px}
+ html body #app .sheet-frame:is(.mobile-view,.mobile-edit) .page{padding:16px 12px;min-height:0}
+ html body #app .sheet-frame .page .details .n{font-size:26px;line-height:1.25}
+ html body #app .sheet-frame .page .details .b{font-size:17px}
+ html body #app .sheet-frame .page table.meds th{padding:8px 3px;font-size:16px}
+ html body #app .sheet-frame .page table.meds td{padding:12px 3px;font-size:16px}
+ html body #app .sheet-frame .page table.meds [data-mf="time"]{font-size:16px;overflow-wrap:anywhere}
+ html body #app .sheet-frame .page > .rx-box{padding:8px;font-size:16px}
+ html body #app .editbar{padding:8px;width:calc(100% - 16px)}
+ html body #app > .signed-top{padding-left:8px;padding-right:8px}
+ html body #app > .signed-forms{width:calc(100% - 16px);padding:16px}
+ html body :is(.add-resident-panel,.signed-panel,.pdf-dialog-panel,.description-panel){padding:16px}
+ html body .signed-head{top:-16px;margin-top:-16px}
+ html body #app > .bar.sheet-edit-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ html body #app > .bar.sheet-edit-bar > .sp{display:none}
+ html body #app > .bar.sheet-edit-bar .status{grid-column:1/-1;justify-self:start}
+ html body #app > .bar.sheet-edit-bar .reason{grid-column:1/-1;min-width:0;width:100%}
+ html body #app > .bar.sheet-view-bar{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px!important}
+ html body #app > .bar.sheet-view-bar > [data-act="house"]{grid-column:1}
+ html body #app .stock-screen h1{font-size:23px}
+}
+
+/* Keep sticky mobile navigation compact while preserving comfortable touch targets. */
+@media (max-width:820px){
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]){
+   grid-template-columns:repeat(6,minmax(0,1fr));
+ }
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]) > [data-act="house"]{grid-column:span 3}
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]) > [data-act="edit"]{grid-column:span 3}
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]) > :is([data-act="printResident"],[data-act="shareResident"],[data-act="reload"]){grid-column:span 2;min-height:44px}
+ html body #app .nav-bar-inner:has(.who){grid-template-columns:repeat(3,minmax(0,1fr))}
+ html body #app .nav-bar-inner:has(.who) .who{grid-column:1/-1;min-height:0;line-height:1.2}
+ html body #app .nav-bar-inner:has(.who) .btn.nav-full-row{grid-column:auto}
+ html body #app .nav-bar-inner:has(.who) .btn:last-child:nth-child(5),
+ html body #app .nav-bar-inner:has(.who) [data-act="reload"]:last-child{grid-column:auto}
+ html body #app .nav-bar-inner:has(.who):not(:has([data-act="signOut"])){grid-template-columns:repeat(2,minmax(0,1fr))}
+ html body #app .nav-bar-inner:has(.who) .btn .ui-icon{width:16px;height:16px}
+}
+@media (max-width:820px){
+ /* House navigation has more actions; keep its primary actions visible without covering the screen. */
+ html body #app:has([data-act="addResident"]) > .bar,
+ html body #app:has([data-act="printHouse"]) > .bar{position:sticky!important}
+}
+@media (max-width:360px){
+ html body #app .nav-logo img{width:60px;height:48px}
+ html body #app .nav-banner-title{font-size:25px}
+ html body #app > .bar{padding:8px!important}
+ html body #app > .bar .btn{padding:8px 4px;font-size:16px}
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]) > :is([data-act="printResident"],[data-act="shareResident"],[data-act="reload"]){flex-direction:column;gap:2px;padding:4px 2px}
+ html body #app.ui-color .house-card{grid-template-columns:80px minmax(0,1fr)}
+ html body #app.ui-color .house-card img{padding:4px}
+ html body #app .wrap{padding-left:8px;padding-right:8px}
+ html body #app .care-link{padding:8px}
+ html body #app.ui-color .care-panel{padding:8px}
+ html body #app .sheet-frame .page .details .n{font-size:24px}
+ html body #app .sheet-frame .page table.meds td{padding:8px 2px}
+ html body #app .sheet-frame:is(.mobile-view,.mobile-edit) .page{padding:12px 8px}
+}
+@media (max-height:500px){
+ html body #app > .bar{position:static!important}
+}
+}
+@media print{.ui-icon{display:none!important}}
+@media screen and (prefers-reduced-motion:reduce){
+ html body *,html body *::before,html body *::after{
+  animation:none!important;transition:none!important;scroll-behavior:auto!important;
+ }
+ html body #app.ui-color .house-card:hover,html body .btn:active:not(:disabled){transform:none!important}
+}
+@media screen {
+html body #app .btn:not(.primary):not(.warn):not(:disabled),
+html body #app.ui-color .btn:not(.primary):not(.warn):not(:disabled){
+ background-color:#fff!important;background-image:none!important;border-color:#C5D5CC!important;color:var(--ui-teal)!important;
+}
+html body #app .btn.primary:not(:disabled),
+html body #app.ui-color .btn.primary:not(:disabled){
+ background-color:var(--ui-teal)!important;background-image:linear-gradient(180deg,#0D604F,#0B5A4A)!important;
+ border-color:var(--ui-teal)!important;color:#fff!important;
+}
+@media(hover:hover){
+ html body #app .btn:not(.primary):not(.warn):not(:disabled):hover{background-color:#F0F6F2!important;border-color:var(--ui-teal)!important}
+ html body #app .btn.primary:not(:disabled):hover{background:#08483B!important}
+}
+html body #app .resident-tabs .btn:not(.primary):not(:disabled){background:transparent!important;border-color:transparent!important;color:#52645B!important}
+html body #app .resident-tabs .btn.primary:not(:disabled){background:var(--ui-teal)!important;border-color:var(--ui-teal)!important;color:#fff!important}
+
+html body #app.ui-color .ritem{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:8px 16px}
+html body #app.ui-color .ritem>.num{grid-column:1;grid-row:1/span 2}
+html body #app.ui-color .ritem>span:nth-child(2){grid-column:2;grid-row:1;min-width:0;overflow-wrap:normal;word-break:normal}
+html body #app.ui-color .ritem>.meta{grid-column:3;grid-row:1;margin:0}
+html body #app.ui-color .ritem>.care-badge{grid-row:2;grid-column:2/-1;justify-self:start}
+html body #app.ui-color .ritem>.care-badge:nth-of-type(5){grid-column:3}
+html body #app.ui-color .ritem:not(:has(>.care-badge))>.num{grid-row:1}
+html body #app .nav-banner-title,html body #app .stock-screen h1{overflow-wrap:break-word}
+
+@media(max-width:820px){
+ html body #app.ui-color .ritem{grid-template-columns:32px minmax(0,1fr);padding:12px 16px;gap:4px 8px}
+ html body #app.ui-color .ritem>.num{grid-row:1/span 3;align-self:start;margin-top:2px}
+ html body #app.ui-color .ritem>span:nth-child(2){grid-column:2;grid-row:1}
+ html body #app.ui-color .ritem>.meta{grid-column:2;grid-row:2;justify-self:start;margin:0}
+ html body #app.ui-color .ritem>.care-badge,
+ html body #app.ui-color .ritem>.care-badge:nth-of-type(5){grid-column:2;grid-row:auto}
+ html body #app .care-panel .care-link{padding:8px}
+ html body #app .stock-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+ /* Three actions per row keep the house toolbar useful when pinned. */
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options){grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options)>[data-act="home"]{grid-column:span 1}
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options)>[data-act="addResident"]{grid-column:span 2}
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options) .btn.nav-full-row:not([data-act="home"]):not([data-act="addResident"]){grid-column:auto}
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options)>.house-print-options{grid-column:1/-1}
+ html body #app.ui-color .nav-bar-inner:has(.house-print-options)>[data-act="psychSetup"]{flex-direction:column;gap:2px;padding:4px}
+}
+@media(max-width:360px){
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]) > :is([data-act="printResident"],[data-act="shareResident"],[data-act="reload"]){font-size:16px}
+}
+}
+
+@media screen and (min-width:821px){
+ html body #app > .bar{display:flex;justify-content:center;padding-left:max(16px,calc((100% - 928px)/2))!important;padding-right:max(16px,calc((100% - 928px)/2))!important}
+ html body #app.ui-color > .bar{display:block!important}
+ html body #app .sheet-frame .page table.meds td{font-size:19px}
+ html body #app .sheet-frame .page .details .n{font-size:32px}
+ html body #app.ui-color .home .houses{display:flex;gap:16px}
+ html body #app.ui-color .home .house-card{flex:1 1 0;max-width:calc(50% - 8px);text-align:center}
+ html body #app.ui-color .house-card>.house-count{align-items:center}
+ html body #app .house-alerts{justify-content:center}
+}
+@media screen {
+ html body #app.ui-color .ritem>.meta{text-align:right;justify-self:stretch}
+}
+@media screen and (max-width:820px){
+ html body #app.ui-color .ritem{flex-wrap:nowrap}
+}
+@media screen and (min-width:360px) and (max-width:820px){
+ html body #app > .bar.sheet-view-bar:has([data-act="edit"]){
+   grid-template-columns: .5fr .5fr .65fr .65fr .45fr .45fr;
+ }
+}

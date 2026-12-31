@@ -910,7 +910,7 @@ html body #pdf-stage section.page.page .details .health-fund{font-size:12pt}
  .sheet-frame .page .rx-box{font-size:16px;padding:8px 5px;margin-top:6px}
 }
 @media print{
- .rx-edit,.stock-screen,.resident-tabs,.home-alerts,.care-badge{display:none!important}
+ .rx-edit,.stock-screen,.rx-screen,.resident-tabs,.home-alerts,.care-badge{display:none!important}
  .rx-box .rx-print{display:block}
 }
 
@@ -1002,3 +1002,36 @@ html body #pdf-stage section.page.psych.psych-compact .parent-consent{margin-top
 html body #pdf-stage section.page.psych.psych-compact .parent-consent .lbl{margin:0!important;line-height:5mm!important}
 @media print{html body section.page.psych.psych-compact .parent-consent-line{line-height:5mm!important}}
 html body #pdf-stage section.page.psych.psych-compact .parent-consent-line{line-height:5mm!important}
+
+/* Per-medication prescriptions tab */
+.rx-screen .resident-tabs{margin:0 0 12px;padding:0}
+.rx-screen{box-sizing:border-box;width:100%;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.rx-screen h1{font-size:24px;margin:12px 0 14px}
+.rx-kupah-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 14px;margin-bottom:14px;border-radius:10px;background:#eef6f3;border:1px solid #c7ddd6;font-size:17px}
+.rx-kupah-bar.rx-kupah-maccabi{background:#fff6e5;border-color:#e6b85c}
+.rx-kupah-note{display:inline-block;padding:4px 12px;border-radius:999px;background:#d97706;color:#fff;font-weight:700;font-size:15px}
+.rx-alert-banner{padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:15px;line-height:1.45}
+.rx-item{background:#fff;border:1px solid #d5e3de;border-radius:10px;padding:14px;margin-bottom:14px;box-sizing:border-box;min-width:0}
+.rx-item.rx-urgent{border-color:#b42318;background:#fff5f4}
+.rx-item.rx-soon{border-color:#d97706;background:#fffaf0}
+.rx-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rx-title h2{font-size:20px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+.rx-summary{font-size:16px;margin:8px 0 12px;line-height:1.5}
+.rx-controls{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+.rx-controls label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:15px;color:#243d35;font-weight:700}
+.rx-controls input,.rx-controls select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:6px 8px;border:1px solid #a9bfb7;border-radius:8px;background:#fff;color:#243d35;font:inherit;font-size:16px}
+.rx-preview{grid-column:1/-1;font-size:15px;color:#0B5A4A;font-weight:700;background:#f2f8f6;padding:6px 10px;border-radius:8px}
+.rx-controls .btn{min-height:44px;grid-column:1/-1}
+.rx-history{margin-top:10px;border-top:1px solid #e4ece8;padding-top:8px}
+.rx-history summary{cursor:pointer;font-size:15px;font-weight:700;color:#355249;padding:4px 0}
+.rx-history ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.rx-history li{display:flex;flex-direction:column;gap:2px;background:#f7f9f8;border-radius:8px;padding:8px 10px;font-size:14px}
+.rx-hist-meta{color:#5a6e66;font-size:13px}
+.care-green{background:#e3f5ec;color:#0e6245}
+.care-neutral{background:#edf1ef;color:#4b5d56}
+.tab-count{display:inline-block;border-radius:999px;padding:0 7px;font-size:12px;line-height:1.6;margin-right:4px;font-weight:700}
+.house-rx-alerts{margin-bottom:14px}
+@media (max-width:640px){
+  .rx-controls{grid-template-columns:1fr}
+  .rx-screen h1{font-size:22px}
+}

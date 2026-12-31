@@ -414,3 +414,24 @@ html body #app .nav-banner-title,html body #app .stock-screen h1{overflow-wrap:b
    grid-template-columns: .5fr .5fr .65fr .65fr .45fr .45fr;
  }
 }
+
+/* Per-medication prescriptions (v13) */
+html body #app .rx-screen h1{font-size:27px;line-height:1.25;color:var(--ui-teal);margin:16px 0}
+html body #app .rx-item{padding:16px;margin-bottom:16px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow);background:#fff}
+html body #app .rx-item.rx-urgent{border-color:#E8C6BD;border-right:4px solid #BF3B2C;background:#FFF9F8}
+html body #app .rx-item.rx-soon{border-color:#EBD2A0;border-right:4px solid #D97706;background:#FFFDF7}
+html body #app .rx-item.rx-ok{border-right:4px solid var(--ui-teal)}
+html body #app .rx-title h2{font-size:22px;line-height:1.25;color:var(--ui-teal)}
+html body #app .rx-item.rx-urgent .rx-title h2{color:#9D3D30}
+html body #app .rx-summary{font-size:17px;padding:10px 0;border-top:1px solid var(--ui-line);border-bottom:1px solid var(--ui-line);margin:8px 0 14px;font-variant-numeric:tabular-nums}
+html body #app .rx-controls input,html body #app .rx-controls select{min-height:46px;border:1px solid #CDD9D1;border-radius:10px;font-size:17px}
+html body #app .rx-kupah-bar{border-radius:var(--ui-radius);box-shadow:var(--ui-shadow)}
+html body #app .resident-tabs{flex-wrap:wrap}
+html body #app .care-panel-rx{border-color:#D9A441;background:#FFFDF7}
+html body #app .care-panel-rx h2{color:#8A4B08}
+
+/* 3-tab bar fit on phones (390px and narrower) */
+html body #app .resident-tabs{display:flex;flex-wrap:nowrap;gap:6px;padding:6px;align-items:stretch}
+html body #app .resident-tabs .btn{flex:1 1 0;min-width:0;padding:8px 6px!important;font-size:15px!important;white-space:nowrap;gap:4px;justify-content:center;align-items:center}
+html body #app .resident-tabs .btn .ui-icon svg{width:16px;height:16px}
+html body #app .resident-tabs .tab-count{margin-right:2px;padding:0 6px;font-size:12px;line-height:1.5;flex-shrink:0}

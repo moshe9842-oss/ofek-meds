@@ -98,10 +98,89 @@ function rxHtml(r) {
 function lowStock(r) {
   return r.removed ? [] : stockGroups(r).filter(function (g) { return g.low; });
 }
+// ---- per-medication prescriptions (מרשמים)
+function rxNormCycle(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (s === '30d' || s === '30 יום') return '30d';
+  if (s === '3m' || s === '3 חודשים') return '3m';
+  return '';
+}
+function rxCycleLabel(c) {
+  var n = rxNormCycle(c);
+  if (n === '30d') return '30 יום';
+  if (n === '3m') return '3 חודשים';
+  return '';
+}
+function rxCalcDue(receivedStr, cycle) {
+  var d = parseRxDate(receivedStr);
+  var c = rxNormCycle(cycle);
+  if (!d || !c) return '';
+  if (c === '30d') return formatRxDate(new Date(d.getTime() + 30 * 86400000));
+  var totalMonths = d.getUTCFullYear() * 12 + d.getUTCMonth() + 3;
+  var y = Math.floor(totalMonths / 12), mo = totalMonths % 12;
+  var last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  return formatRxDate(new Date(Date.UTC(y, mo, Math.min(d.getUTCDate(), last))));
+}
+function rxTodayIso() {
+  var p = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  return p.year + '-' + p.month + '-' + p.day;
+}
+function rxIsMaccabi(r) {
+  return String(r && r.healthFund || '').indexOf('מכבי') >= 0;
+}
+function rxMedStatus(nextDueStr) {
+  var d = parseRxDate(nextDueStr);
+  if (!d) return { level: 'none', days: null, text: 'טרם הוזן' };
+  var days = Math.round((d.getTime() - rxToday()) / 86400000);
+  if (days < 0) {
+    var late = Math.abs(days);
+    return { level: 'overdue', days: days, text: late === 1 ? 'באיחור של יום אחד' : 'באיחור של ' + late + ' ימים' };
+  }
+  if (days === 0) return { level: 'due', days: 0, text: 'לחידוש היום' };
+  if (days === 1) return { level: 'soon', days: 1, text: 'לחידוש מחר' };
+  if (days <= 7) return { level: 'soon', days: days, text: 'לחידוש בעוד ' + days + ' ימים' };
+  return { level: 'ok', days: days, text: 'בתוקף · בעוד ' + days + ' ימים' };
+}
+function rxGroups(r) {
+  var groups = Object.create(null), list = [];
+  var meds = (r.medications || []).slice().sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); });
+  meds.forEach(function (m) {
+    var name = String(m.drug == null ? '' : m.drug);
+    if (m.removed || name === '') return;
+    var key = 'drug:' + name;
+    if (!groups[key]) {
+      groups[key] = { drug: name, meds: [], rx: { cycle: '', lastReceived: '', nextDue: '', updatedAt: '', updatedBy: '', history: [] } };
+      list.push(groups[key]);
+    }
+    groups[key].meds.push(m);
+  });
+  list.forEach(function (g) {
+    var ids = meds.filter(function (m) { return String(m.drug == null ? '' : m.drug) === g.drug; }).map(function (m) { return m.id; });
+    var found = (r.prescriptions || []).filter(function (p) { return ids.indexOf(p.medId) >= 0 || String(p.drug || '') === g.drug; })[0];
+    if (found) g.rx = found;
+    var dueStr = g.rx.nextDue || rxCalcDue(g.rx.lastReceived, g.rx.cycle);
+    g.nextDue = dueStr;
+    g.status = rxMedStatus(dueStr);
+  });
+  return list;
+}
+function residentRxAlerts(r) {
+  if (r.removed) return [];
+  return rxGroups(r).filter(function (g) {
+    return g.status.level === 'overdue' || g.status.level === 'due' || g.status.level === 'soon';
+  }).sort(function (a, b) { return a.status.days - b.status.days; });
+}
+
 function residentBadges(r) {
-  var low = lowStock(r), rx = rxAlert(r), out = '';
+  var low = lowStock(r), medRx = residentRxAlerts(r), legacyRx = rxAlert(r), out = '';
   if (low.length) out += '<span class="care-badge care-red">מלאי נמוך (' + low.length + ')</span>';
-  if (rx) out += '<span class="care-badge ' + (rx.level === 'due' ? 'care-red' : 'care-orange') + '">חידוש מרשם</span>';
+  var urgent = medRx.filter(function (g) { return g.status.level === 'overdue' || g.status.level === 'due'; }).length;
+  var soon = medRx.filter(function (g) { return g.status.level === 'soon'; }).length;
+  if (urgent) out += '<span class="care-badge care-red">חידוש מרשם (' + urgent + ')</span>';
+  if (soon) out += '<span class="care-badge care-orange">מרשם בקרוב (' + soon + ')</span>';
+  if (!medRx.length && legacyRx) out += '<span class="care-badge ' + (legacyRx.level === 'due' ? 'care-red' : 'care-orange') + '">חידוש מרשם</span>';
   return out;
 }
 function rxAlertText(rx) {
@@ -110,9 +189,36 @@ function rxAlertText(rx) {
   if (rx.days === 1) return 'לחידוש מחר';
   return 'לחידוש בעוד ' + rx.days + ' ימים';
 }
+function rxDueListItems(houseList, showHouseName) {
+  var items = [];
+  houseList.forEach(function (h) {
+    h.residents.forEach(function (r) {
+      if (r.removed) return;
+      residentRxAlerts(r).forEach(function (g) {
+        items.push({ h: h, r: r, g: g, days: g.status.days });
+      });
+    });
+  });
+  items.sort(function (a, b) { return a.days - b.days; });
+  return items.map(function (it) {
+    var r = it.r, h = it.h, g = it.g;
+    var isRed = g.status.level === 'overdue' || g.status.level === 'due';
+    var attrs = ' type="button" data-h="' + esc(h.id) + '" data-k="' + esc(r.id) + '"';
+    var hf = r.healthFund ? ' · ' + esc(r.healthFund) + (rxIsMaccabi(r) ? ' (חידוש דרך ההורים)' : '') : '';
+    var title = '<b>' + esc(r.name) + '</b>' + (showHouseName ? ' · ' + esc(h.framework) + ' / ' + esc(h.name) : '') + hf;
+    return '<li class="' + (isRed ? 'care-red' : 'care-orange') + '"><button class="care-link" data-act="alertRx"' + attrs + '>' +
+      title + '<span class="care-detail"><bdi>' + esc(g.drug) + '</bdi> · חידוש <bdi dir="ltr">' + esc(g.nextDue) + '</bdi> · ' + esc(g.status.text) + '</span></button></li>';
+  }).join('');
+}
+function houseRxAlertsHtml(h) {
+  var rxItems = rxDueListItems([h], false);
+  if (!rxItems) return '';
+  return '<div class="home-alerts house-rx-alerts noprint" dir="rtl"><section class="care-panel care-panel-rx"><h2>מרשמים לחידוש (7 ימים הקרובים ובאיחור)</h2><ul>' + rxItems + '</ul></section></div>';
+}
 function homeAlertsHtml() {
-  var low = '', rx = '';
-  houses().forEach(function (h) {
+  var low = '', legacyRx = '';
+  var allHouses = houses();
+  allHouses.forEach(function (h) {
     h.residents.forEach(function (r) {
       if (r.removed) return;
       var label = '<b>' + esc(r.name) + '</b> · ' + esc(h.framework) + ' / ' + esc(h.name);
@@ -124,19 +230,180 @@ function homeAlertsHtml() {
             ' (סף ' + esc(g.stock.threshold) + ')'; }).join(' · ') + '</span></button></li>';
       }
       var a = rxAlert(r);
-      if (a) rx += '<li class="' + (a.level === 'due' ? 'care-red' : 'care-orange') + '"><button class="care-link" data-act="alertResident"' + attrs + '>' +
-        label + '<span class="care-detail">חידוש בתאריך <bdi dir="ltr">' + esc(a.date) + '</bdi> · ' + rxAlertText(a) + '</span></button></li>';
+      if (a) legacyRx += '<li class="' + (a.level === 'due' ? 'care-red' : 'care-orange') + '"><button class="care-link" data-act="alertResident"' + attrs + '>' +
+        label + '<span class="care-detail">חודש מרשם · חידוש בתאריך <bdi dir="ltr">' + esc(a.date) + '</bdi> · ' + rxAlertText(a) + '</span></button></li>';
     });
   });
-  if (!low && !rx) return '';
+  var medRx = rxDueListItems(allHouses, true);
+  var rxCombined = medRx + legacyRx;
+  if (!low && !rxCombined) return '';
   return '<div class="home-alerts noprint" dir="rtl">' +
-    (low ? '<section class="care-panel care-panel-red"><h2>מלאי נמוך</h2><ul>' + low + '</ul></section>' : '') +
-    (rx ? '<section class="care-panel"><h2>חידוש מרשם</h2><ul>' + rx + '</ul></section>' : '') + '</div>';
+    (rxCombined ? '<section class="care-panel care-panel-rx"><h2>מרשמים לחידוש (תוך 7 ימים ובאיחור)</h2><ul>' + rxCombined + '</ul></section>' : '') +
+    (low ? '<section class="care-panel care-panel-red"><h2>מלאי נמוך</h2><ul>' + low + '</ul></section>' : '') + '</div>';
 }
 function residentTabs(active) {
+  var r = currentResident();
+  var rxAlerts = r ? residentRxAlerts(r) : [];
+  var rxUrgent = rxAlerts.some(function (g) { return g.status.level === 'overdue' || g.status.level === 'due'; });
+  var rxPill = rxAlerts.length ? ' <span class="tab-count ' + (rxUrgent ? 'care-red' : 'care-orange') + '">' + rxAlerts.length + '</span>' : '';
   return '<div class="resident-tabs noprint" dir="rtl">' +
     '<button class="btn' + (active === 'cardex' ? ' primary' : '') + '" data-act="showCardex"' + (active === 'cardex' ? ' aria-current="page"' : '') + '>קרדקס</button>' +
+    '<button class="btn' + (active === 'rx' ? ' primary' : '') + '" data-act="showRx"' + (active === 'rx' ? ' aria-current="page"' : '') + '>מרשמים' + rxPill + '</button>' +
     '<button class="btn' + (active === 'stock' ? ' primary' : '') + '" data-act="showStock"' + (active === 'stock' ? ' aria-current="page"' : '') + '>מלאי</button></div>';
+}
+function renderRx() {
+  var h = house(S.houseId), r = resident(S.houseId, S.residentId);
+  if (!h || !r) { S.view = 'home'; return renderHome(); }
+  var editable = S.canEdit && !r.removed;
+  var out = bar('<button class="btn" data-act="house" data-k="' + esc(h.id) + '">→ ' + esc(h.name) + '</button><b>' + esc(r.name) +
+    '</b><span class="sp"></span>' + (editable ? '' : '<span class="status">צפייה בלבד</span>') + '<button class="btn" data-act="reload">רענון</button>');
+  out += '<div class="wrap rx-screen" dir="rtl">' + residentTabs('rx') + '<h1>מרשמים - <bdi>' + esc(r.name) + '</bdi></h1>';
+
+  var hf = String(r.healthFund || '').trim();
+  var isMac = rxIsMaccabi(r);
+  out += '<div class="rx-kupah-bar' + (isMac ? ' rx-kupah-maccabi' : '') + '">' +
+    '<div class="rx-kupah-main"><span class="rx-kupah-label">קופת חולים:</span> <b>' + esc(hf || 'לא הוזן') + '</b></div>' +
+    (isMac ? '<span class="rx-kupah-note">חידוש דרך ההורים</span>' : '') +
+    '</div>';
+
+  var alerts = residentRxAlerts(r);
+  if (alerts.length) {
+    var urgentCnt = alerts.filter(function (g) { return g.status.level === 'overdue' || g.status.level === 'due'; }).length;
+    out += '<div class="rx-alert-banner ' + (urgentCnt ? 'care-red' : 'care-orange') + '">' +
+      '<b>' + alerts.length + ' ' + (alerts.length === 1 ? 'תרופה דורשת' : 'תרופות דורשות') + ' חידוש מרשם</b> · יש להגיש בקשה מראש (כ-4 ימי עבודה).</div>';
+  }
+
+  var groups = rxGroups(r);
+  var todayIso = rxTodayIso();
+  if (!groups.length) out += '<p class="msg">אין תרופות פעילות בקרדקס של דייר זה.</p>';
+  groups.forEach(function (g, i) {
+    var p = g.rx, st = g.status;
+    var cardCls = st.level === 'overdue' || st.level === 'due' ? ' rx-urgent' : (st.level === 'soon' ? ' rx-soon' : (st.level === 'ok' ? ' rx-ok' : ''));
+    var badgeCls = st.level === 'overdue' || st.level === 'due' ? 'care-red' : (st.level === 'soon' ? 'care-orange' : (st.level === 'ok' ? 'care-green' : 'care-neutral'));
+    out += '<section class="rx-item' + cardCls + '" data-rx-index="' + i + '">' +
+      '<div class="rx-title"><h2><bdi>' + esc(g.drug) + '</bdi></h2><span class="care-badge ' + badgeCls + '">' + esc(st.text) + '</span></div><ul class="stock-doses">';
+    g.meds.forEach(function (m) {
+      var parts = [m.partOfDay, m.time, m.dose].filter(Boolean);
+      out += '<li>' + esc(parts.join(' · ') || 'ללא פירוט') + '</li>';
+    });
+    out += '</ul><div class="rx-summary">' +
+      '<span>מחזור: <b>' + esc(rxCycleLabel(p.cycle) || 'לא נבחר') + '</b></span>' +
+      ' · <span>התקבלה לאחרונה: <b>' + (p.lastReceived ? '<bdi dir="ltr">' + esc(p.lastReceived) + '</bdi>' : 'טרם הוזן') + '</b></span>' +
+      ' · <span>חידוש הבא: <b>' + (g.nextDue ? '<bdi dir="ltr">' + esc(g.nextDue) + '</bdi>' : '—') + '</b></span></div>';
+
+    if (editable) {
+      var initCycle = rxNormCycle(p.cycle);
+      var initDateIso = todayIso;
+      var previewDue = initCycle ? rxCalcDue(rxFromIso(initDateIso), initCycle) : '';
+      out += '<div class="rx-controls">' +
+        '<label>מחזור חידוש<select data-rx-cycle>' +
+        '<option value="">— בחירה —</option>' +
+        '<option value="30d"' + (initCycle === '30d' ? ' selected' : '') + '>30 יום</option>' +
+        '<option value="3m"' + (initCycle === '3m' ? ' selected' : '') + '>3 חודשים</option>' +
+        '</select></label>' +
+        '<label>התרופה התקבלה בתאריך<input type="date" data-rx-received min="2000-01-01" max="2099-12-31" value="' + esc(initDateIso) + '"></label>' +
+        '<div class="rx-preview" data-rx-preview>' + (previewDue ? 'חידוש הבא: <bdi dir="ltr">' + esc(previewDue) + '</bdi>' : 'יש לבחור מחזור חידוש') + '</div>' +
+        '<button class="btn primary" data-act="saveRx" data-k="' + i + '">שמירת קבלת תרופה</button></div>';
+    }
+
+    if (p.updatedAt) {
+      out += '<div class="stock-updated">עודכן ב-<bdi dir="ltr">' + esc(p.updatedAt) + '</bdi> על ידי <bdi>' + esc(p.updatedBy || '') + '</bdi></div>';
+    }
+
+    var hist = Array.isArray(p.history) ? p.history : [];
+    if (hist.length) {
+      out += '<details class="rx-history"><summary>היסטוריית קבלה וחידוש (' + hist.length + ')</summary><ul>';
+      hist.forEach(function (entry) {
+        out += '<li><span class="rx-hist-dates">התקבלה <bdi dir="ltr">' + esc(entry.received || '') + '</bdi> (' + esc(rxCycleLabel(entry.cycle)) + ') → חידוש <bdi dir="ltr">' + esc(entry.due || '') + '</bdi></span>' +
+          '<span class="rx-hist-meta"><bdi>' + esc(entry.by || '') + '</bdi> · <bdi dir="ltr">' + esc(entry.at || '') + '</bdi></span></li>';
+      });
+      out += '</ul></details>';
+    }
+    out += '</section>';
+  });
+  return out + '</div>';
+}
+var rxDirty = false, rxSaving = false;
+function updateRxRowPreview(item) {
+  if (!item) return;
+  var cyc = item.querySelector('[data-rx-cycle]').value;
+  var iso = item.querySelector('[data-rx-received]').value;
+  var prev = item.querySelector('[data-rx-preview]');
+  if (!prev) return;
+  var dd = rxFromIso(iso);
+  var due = cyc && dd ? rxCalcDue(dd, cyc) : '';
+  prev.innerHTML = due ? 'חידוש הבא: <bdi dir="ltr">' + esc(due) + '</bdi>' : 'יש לבחור מחזור חידוש ותאריך';
+}
+function saveRx(index) {
+  if (!S.canEdit || rxSaving) return;
+  var r = resident(S.houseId, S.residentId);
+  var g = r && rxGroups(r)[Number(index)];
+  var item = app.querySelector('[data-rx-index="' + Number(index) + '"]');
+  if (!g || !item) return;
+  var cycle = item.querySelector('[data-rx-cycle]').value;
+  var iso = item.querySelector('[data-rx-received]').value;
+  var lastReceived = rxFromIso(iso);
+  if (!cycle) { toast('יש לבחור מחזור חידוש (30 יום או 3 חודשים).', true); return; }
+  if (!parseRxDate(lastReceived)) { toast('יש להזין תאריך קבלת תרופה תקין.', true); return; }
+  var payload = {
+    residentId: r.id,
+    medId: g.meds[0].id,
+    drug: g.drug,
+    cycle: cycle,
+    lastReceived: lastReceived,
+    previous: {
+      cycle: rxNormCycle(g.rx.cycle),
+      lastReceived: String(g.rx.lastReceived || ''),
+      nextDue: String(g.rx.nextDue || '')
+    }
+  };
+  var pending = [];
+  Array.prototype.forEach.call(app.querySelectorAll('.rx-item[data-dirty="1"]'), function (el) {
+    if (el === item) return;
+    var other = rxGroups(r)[Number(el.dataset.rxIndex)];
+    if (other) pending.push({
+      drug: other.drug,
+      cycle: el.querySelector('[data-rx-cycle]').value,
+      iso: el.querySelector('[data-rx-received]').value
+    });
+  });
+  var inputs = Array.prototype.slice.call(item.querySelectorAll('input,select,button'));
+  rxSaving = true;
+  inputs.forEach(function (el) { el.disabled = true; });
+  call('apiRxSave', payload).then(function (res) {
+    rxSaving = false;
+    inputs.forEach(function (el) { el.disabled = false; });
+    if (!res.ok) {
+      if (res.error === 'denied') return denied(res.email);
+      toast('השמירה נכשלה: ' + (res.error === 'busy' ? 'מישהו אחר שומר כרגע. נסו שוב בעוד רגע.' : (res.message || res.error)), true);
+      return;
+    }
+    S.data.houses = res.houses;
+    rxDirty = pending.length > 0;
+    toast(res.changed ? 'המרשם נשמר' : 'לא היו שינויים לשמירה');
+    if (S.view !== 'rx') return;
+    var y = window.scrollY;
+    render();
+    var current = resident(S.houseId, S.residentId);
+    if (current && current.id === payload.residentId) {
+      rxGroups(current).forEach(function (cg, ci) {
+        pending.forEach(function (p) {
+          if (p.drug !== cg.drug) return;
+          var el = app.querySelector('[data-rx-index="' + ci + '"]');
+          if (!el) return;
+          el.dataset.dirty = '1';
+          el.querySelector('[data-rx-cycle]').value = p.cycle;
+          el.querySelector('[data-rx-received]').value = p.iso;
+          updateRxRowPreview(el);
+        });
+      });
+    }
+    window.scrollTo(0, y);
+  }).catch(function (e) {
+    rxSaving = false;
+    inputs.forEach(function (el) { el.disabled = false; });
+    fail(e);
+  });
 }
 function renderStock() {
   var h = house(S.houseId), r = resident(S.houseId, S.residentId);
@@ -234,6 +501,12 @@ app.addEventListener('input', function (e) {
     t.closest('.stock-item').dataset.dirty = '1';
     stockDirty = true;
   }
+  if (t.closest && t.closest('.rx-controls')) {
+    var ri = t.closest('.rx-item');
+    ri.dataset.dirty = '1';
+    rxDirty = true;
+    updateRxRowPreview(ri);
+  }
   if (S.editing && t.matches && t.matches('[data-rx-date]')) updateRxEdit(t);
 });
 function updateRxEdit(t) {
@@ -250,10 +523,16 @@ app.addEventListener('change', function (e) {
     t.closest('.stock-item').dataset.dirty = '1';
     stockDirty = true;
   }
+  if (t.closest && t.closest('.rx-controls')) {
+    var ri = t.closest('.rx-item');
+    ri.dataset.dirty = '1';
+    rxDirty = true;
+    updateRxRowPreview(ri);
+  }
   if (S.editing && t.matches && t.matches('[data-rx-date]')) updateRxEdit(t);
 });
 window.addEventListener('beforeunload', function (e) {
-  if (S.view === 'stock' && (stockDirty || stockSaving)) { e.preventDefault(); e.returnValue = ''; }
+  if ((S.view === 'stock' && (stockDirty || stockSaving)) || (S.view === 'rx' && (rxDirty || rxSaving))) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // ------------------------------------------------------------ helpers
@@ -1215,7 +1494,7 @@ function renderHouse() {
     '<label class="house-cover-option"><input type="checkbox" id="houseCover"' + (houseCovers[h.id] ? ' checked' : '') + '> כולל שער</label></span>' +
     '<button class="btn" data-act="psychSetup">טפסים לביקור פסיכיאטר</button>' +
     '<button class="btn" data-act="log">יומן שינויים</button><button class="btn" data-act="reload">רענון</button>');
-  out += '<div class="wrap"><div class="rlist">';
+  out += '<div class="wrap">' + houseRxAlertsHtml(h) + '<div class="rlist">';
   h.residents.forEach(function (r, i) {
     if (r.removed && !S.showRemoved) return;
     out += '<div class="ritem' + (r.removed ? ' removed' : '') + '" data-act="resident" data-k="' + esc(r.id) + '"><span class="num">' + (i + 1) + '</span><span>' + esc(r.name) + '</span><span class="meta">' + esc(r.idNumber) + '</span>' + residentBadges(r) + '</div>';
@@ -1379,6 +1658,7 @@ function render() {
   else if (S.view === 'house') app.innerHTML = renderHouse();
   else if (S.view === 'resident') app.innerHTML = renderResident();
   else if (S.view === 'stock') app.innerHTML = renderStock();
+  else if (S.view === 'rx') app.innerHTML = renderRx();
   else if (S.view === 'psychSetup') app.innerHTML = renderPsychSetup();
   else if (S.view === 'print' && S.print) app.innerHTML = renderPsychPreview();
   prepareSheets();
@@ -1419,7 +1699,7 @@ function addSheetScreenBanner() {
 }
 
 function decorateNavigation(isLog) {
-  var active = !!isLog || S.view === 'stock' || S.view === 'home' || S.view === 'house' || S.view === 'psychSetup';
+  var active = !!isLog || S.view === 'stock' || S.view === 'rx' || S.view === 'home' || S.view === 'house' || S.view === 'psychSetup';
   if (app.querySelector('section.page')) active = false;
   app.classList.toggle('ui-color', active);
   if (!active) {
@@ -1789,9 +2069,12 @@ app.addEventListener('click', function (e) {
   if (S.editing && b.tagName === 'INPUT' && b.type === 'checkbox' && act !== 'toggleRemoved') return;
   switch (act) {
     case 'showCardex': if (leaveOk()) { S.view = 'resident'; render(); } break;
-    case 'showStock': if (!S.editing) { S.view = 'stock'; stockDirty = false; render(); } break;
+    case 'showStock': if (!S.editing && leaveOk()) { S.view = 'stock'; stockDirty = false; render(); } break;
     case 'saveStock': saveStock(k); break;
+    case 'showRx': if (!S.editing && leaveOk()) { S.view = 'rx'; rxDirty = false; render(); } break;
+    case 'saveRx': saveRx(k); break;
     case 'alertStock': S.houseId = b.dataset.h; S.residentId = k; S.view = 'stock'; stockDirty = false; render(); break;
+    case 'alertRx': S.houseId = b.dataset.h; S.residentId = k; S.view = 'rx'; rxDirty = false; render(); break;
     case 'alertResident': S.houseId = b.dataset.h; S.residentId = k; S.view = 'resident'; render(); break;
     case 'home': if (leaveOk()) { S.view = 'home'; render(); } break;
     case 'house': if (leaveOk()) { S.houseId = k; S.view = 'house'; render(); } break;
@@ -1856,6 +2139,7 @@ function maxOrder(list) { return list.reduce(function (a, x) { return Math.max(a
 function leaveOk() {
   if (stockSaving) { toast('המלאי נשמר כעת. נסו שוב בעוד רגע.'); return false; }
   if (S.view === 'stock' && stockDirty && !confirm('יש שינויים במלאי שלא נשמרו. לצאת בלי לשמור?')) return false;
+  if (S.view === 'rx' && rxDirty && !confirm('יש שינויים במרשמים שלא נשמרו. לצאת בלי לשמור?')) return false;
   stockDirty = false;
   if (S.editing && S.dirty && !confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?')) return false;
   S.editing = false; S.draft = null; S.dirty = false;
@@ -1935,7 +2219,7 @@ function reload(manual) {
 
 // auto refresh every 45 seconds, only when not editing
 function autoRefreshAllowed() {
-  return !!(S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup');
+  return !!(S.data && !S.editing && !(S.view === 'stock' && (stockDirty || stockSaving)) && !(S.view === 'rx' && (rxDirty || rxSaving)) && !document.getElementById('add-resident-dialog') && !document.getElementById('signed-dialog') && S.view !== 'print' && S.view !== 'psychSetup');
 }
 setInterval(function () { if (!document.hidden && autoRefreshAllowed()) reload(false); }, 45000);
 document.addEventListener('visibilitychange', function () { if (!document.hidden && autoRefreshAllowed()) reload(false); });
@@ -2252,7 +2536,7 @@ function loadPdfScript() {
   if (pdfScriptPromise) return pdfScriptPromise;
   pdfScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './pdf.js?v=12';
+    s.src = './pdf.js?v=13';
     s.async = true;
     s.onload = function () { window.OFEK_PDF ? resolve(window.OFEK_PDF) : reject(new Error('רכיב ההדפסה לא נטען')); };
     s.onerror = function () { pdfScriptPromise = null; reject(new Error('רכיב ההדפסה לא נטען')); };
@@ -2267,7 +2551,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=12';
+    s.src = './scan.js?v=13';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };
@@ -2812,7 +3096,8 @@ var UI_ICONS = {
   reload: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 18 17"/>',
   save: '<path d="M5 3h12l4 4v14H3V3h2zM7 3v6h10V3M7 21v-8h10v8"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
-  psych: '<path d="M20 12a7 7 0 0 1-7 7H8l-5 2 1.5-5A7 7 0 1 1 20 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/>'
+  psych: '<path d="M20 12a7 7 0 0 1-7 7H8l-5 2 1.5-5A7 7 0 1 1 20 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/>',
+  rx: '<path d="M9 3h6l1 3h3a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3l1-3z"/><path d="M9 12h6M12 9v6"/>'
 };
 function uiIcon(name) {
   var span = document.createElement('span');
@@ -2823,8 +3108,8 @@ function uiIcon(name) {
 }
 var UI_ACTIONS = {
   printResident:'print', printHouse:'print', printAgain:'print', psychMake:'print',
-  shareResident:'share', sharePsych:'share', showStock:'stock', showCardex:'cardex',
-  edit:'edit', signOut:'logout', log:'log', reload:'reload', save:'save', saveStock:'save',
+  shareResident:'share', sharePsych:'share', showStock:'stock', showRx:'rx', showCardex:'cardex',
+  edit:'edit', signOut:'logout', log:'log', reload:'reload', save:'save', saveStock:'save', saveRx:'save',
   cancelEdit:'close', psychSetup:'psych'
 };
 function decorateUiIcons(root) {
@@ -2837,7 +3122,7 @@ function decorateUiIcons(root) {
     if (!name && b.classList.contains('signed-scan')) name = 'scan';
     if (name) b.insertBefore(uiIcon(name), b.firstChild);
   });
-  Array.prototype.forEach.call(root.querySelectorAll('[data-act="house"]:not(button),[data-act="resident"],[data-act="alertStock"],[data-act="alertResident"]'), function (el) {
+  Array.prototype.forEach.call(root.querySelectorAll('[data-act="house"]:not(button),[data-act="resident"],[data-act="alertStock"],[data-act="alertRx"],[data-act="alertResident"]'), function (el) {
     if (!el.closest('.page')) el.setAttribute('tabindex', '0');
   });
 }
@@ -2851,8 +3136,16 @@ function houseAlertBadges(h) {
   h.residents.forEach(function (r) {
     if (r.removed) return;
     low += lowStock(r).length;
-    var rx = rxAlert(r);
-    if (rx) { if (rx.level === 'due') due++; else soon++; }
+    var medRx = residentRxAlerts(r);
+    if (medRx.length) {
+      medRx.forEach(function (g) {
+        if (g.status.level === 'overdue' || g.status.level === 'due') due++;
+        else soon++;
+      });
+    } else {
+      var rx = rxAlert(r);
+      if (rx) { if (rx.level === 'due') due++; else soon++; }
+    }
   });
   var out = '';
   if (low) out += '<span class="care-badge care-red">מלאי נמוך (' + low + ')</span>';

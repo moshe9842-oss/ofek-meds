@@ -752,6 +752,10 @@ function cardexPage(h, r, psych) {
   if (n) out += '<div class="gap s"></div>' + n;
   if (psych) {
     out += '<div class="lbl">המלצות רפואיות:</div><div class="wl"></div><div class="wl"></div><div class="wl"></div>';
+    out += '<div class="parent-consent"><div class="lbl">אישור הורים</div>' +
+      '<div class="parent-consent-line">אמא:__________</div>' +
+      '<div class="parent-consent-line">אבא:__________</div>' +
+      '<div class="parent-consent-line">תאריך:___________</div></div>';
   }
   out += '</section>';
   return out;
@@ -796,6 +800,44 @@ function isIOS() {
   var ua = navigator.userAgent || '';
   return /iPad|iPhone|iPod/.test(ua) || (/Macintosh|Mac OS X/.test(ua) && navigator.maxTouchPoints > 1);
 }
+
+// Tighten spacing only when adding parent approval would push a psychiatrist
+// form onto another page. Very long forms keep their normal pagination.
+function compactPsychForPrint(pages) {
+  var list = Array.prototype.filter.call(pages, function (p) { return p.classList.contains('psych'); });
+  if (!list.length || document.getElementById('pdf-stage')) return;
+  var stage = document.createElement('div');
+  stage.id = 'pdf-stage';
+  stage.setAttribute('aria-hidden', 'true');
+  stage.style.setProperty('display', 'block', 'important');
+  document.body.appendChild(stage);
+  try {
+    var limit = 281 * 96 / 25.4;
+    list.forEach(function (page) {
+      page.classList.remove('psych-compact');
+      var sheet = document.createElement('div');
+      sheet.className = 'pdf-sheet';
+      sheet.dir = 'rtl';
+      var copy = page.cloneNode(true);
+      copy.removeAttribute('style');
+      Array.prototype.forEach.call(copy.querySelectorAll('.noprint'), function (el) { el.remove(); });
+      sheet.appendChild(copy);
+      stage.appendChild(sheet);
+      if (copy.getBoundingClientRect().height > limit) {
+        copy.classList.add('psych-compact');
+        if (copy.getBoundingClientRect().height <= limit - 2) page.classList.add('psych-compact');
+      }
+      sheet.remove();
+    });
+  } finally {
+    stage.remove();
+  }
+}
+window.addEventListener('beforeprint', function () {
+  var container = document.body.classList.contains('direct-fallback-active') ?
+    document.getElementById('direct-print-fallback') : app;
+  if (container) compactPsychForPrint(container.querySelectorAll('section.page.psych'));
+});
 
 function clearFallbackPrint() {
   var old = document.getElementById('direct-print-fallback');
@@ -2167,7 +2209,7 @@ function loadScanScript() {
   if (scanScriptPromise) return scanScriptPromise;
   scanScriptPromise = new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = './scan.js?v=10';
+    s.src = './scan.js?v=11';
     s.async = true;
     s.onload = function () { window.OFEK_SCAN ? resolve(window.OFEK_SCAN) : reject(new Error('רכיב הסריקה לא נטען.')); };
     s.onerror = function () { scanScriptPromise = null; reject(new Error('לא ניתן לטעון את רכיב הסריקה. בדקו את החיבור לאינטרנט.')); };
@@ -2218,16 +2260,25 @@ function openSignedScan(hid, rid, initialDate) {
   controls.appendChild(add);
   controls.appendChild(choose);
   d.body.appendChild(controls);
+  var pageCount = signedEl('div', null, 'signed-page-count');
+  pageCount.setAttribute('role', 'status');
+  pageCount.setAttribute('aria-live', 'polite');
+  d.body.appendChild(pageCount);
   d.body.appendChild(list);
   var upload = signedButton('סיום והעלאה', function () { submit(); }, 'btn primary signed-upload');
   d.body.appendChild(upload);
 
   var pending = null;
+  var pagesRemoved = false;
   function resetPending() { pending = null; }
 
   function renderPages() {
     if (!signedAlive(d)) return;
     list.textContent = '';
+    var countText = d.pages.some(function (p) { return p.pdf; }) ?
+      'מספר קבצים: ' + d.pages.length : 'מספר דפים: ' + d.pages.length;
+    if (pageCount.textContent !== countText) pageCount.textContent = countText;
+    pageCount.hidden = !d.pages.length && !pagesRemoved;
     d.pages.forEach(function (p, i) {
       var row = signedEl('div', null, 'signed-page');
       row.appendChild(signedEl('div', p.pdf ? 'PDF — ' + p.file.name : 'עמוד ' + (i + 1)));
@@ -2252,14 +2303,28 @@ function openSignedScan(hid, rid, initialDate) {
       if (mobile && !p.pdf) {
         actions.appendChild(signedButton('החלפה מקובץ', function () { target = i; picker.click(); }, 'btn small'));
       }
-      actions.appendChild(signedButton('הסרה', function () {
-        if (d.busy) return;
+      var removeLabel = p.pdf ? 'הסר קובץ' : 'הסר דף';
+      var remove = signedButton(removeLabel, function () {
+        if (!signedAlive(d) || d.busy || scanRunning) return;
+        var current = d.pages.indexOf(p);
+        if (current < 0) return;
+        var question = p.pdf ? 'להסיר את קובץ ה-PDF?' : 'להסיר את דף ' + (current + 1) + '?';
+        if (!window.confirm(question)) return;
+        if (!signedAlive(d) || d.busy || scanRunning) return;
+        current = d.pages.indexOf(p);
+        if (current < 0) return;
         signedRevoke(p.url);
-        d.pages.splice(i, 1);
+        d.pages.splice(current, 1);
+        // Any previously selected replacement index may now refer to another page.
+        target = -1;
+        retakeTarget = -1;
+        pagesRemoved = true;
         resetPending();
         signedSetStatus(d, '');
         renderPages();
-      }, 'btn small warn signed-remove'));
+      }, 'btn small warn signed-remove');
+      remove.setAttribute('aria-label', p.pdf ? 'הסר קובץ PDF' : 'הסר דף ' + (i + 1));
+      actions.appendChild(remove);
       row.appendChild(actions);
       if (!p.pdf && d.pages.length > 1) {
         row.dataset.index = String(i);
@@ -2525,7 +2590,7 @@ function openSignedScan(hid, rid, initialDate) {
     } catch (e) {
       signedSetStatus(d, (e && e.message || 'ההעלאה נכשלה.') + ' אפשר לנסות שוב.', true);
     } finally {
-      if (signedAlive(d)) renderPages();
+      if (signedAlive(d)) { setBusy(false); renderPages(); }
     }
   }
   renderPages();

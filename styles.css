@@ -968,3 +968,37 @@ html body #pdf-stage section.page.page .details .health-fund{font-size:12pt}
  #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .details{padding:10px 8px;line-height:1.4}
  #app .sheet-frame:is(.mobile-view,.mobile-edit) .page:has(> .rx-box) > .rx-box{margin-top:6px;padding:8px 5px}
 }
+
+/* Parent approval on psychiatrist visit forms: blank lines for handwriting. */
+.psych .parent-consent{margin-top:1.5mm;padding-top:1mm;direction:rtl;text-align:right;break-inside:avoid;page-break-inside:avoid}
+.psych .parent-consent .lbl{margin:0 0 1mm}
+.psych .parent-consent-line{font-size:12pt;line-height:6mm;color:var(--ink);white-space:nowrap}
+.signed-page-count{margin-top:10px;font-weight:700;color:var(--teal);direction:rtl;text-align:right}
+.signed-page-count[hidden]{display:none}
+@media screen and (max-width:820px){
+ #app .sheet-frame.mobile-view .page.psych .parent-consent{margin-top:12px;padding-top:8px}
+ #app .sheet-frame.mobile-view .page.psych .parent-consent .lbl{margin:0 0 6px}
+ #app .sheet-frame.mobile-view .page.psych .parent-consent-line{font-size:18px;line-height:36px}
+}
+
+/* Compact psychiatrist forms only when needed to retain a single A4 page. */
+@media print{html body section.page.psych.psych-compact > .hdr img{height:15mm!important}}
+html body #pdf-stage section.page.psych.psych-compact > .hdr img{height:15mm!important}
+@media print{html body section.page.psych.psych-compact > .gap{height:1mm!important}}
+html body #pdf-stage section.page.psych.psych-compact > .gap{height:1mm!important}
+@media print{html body section.page.psych.psych-compact > .wl{height:5mm!important}}
+html body #pdf-stage section.page.psych.psych-compact > .wl{height:5mm!important}
+@media print{html body section.page.psych.psych-compact .details{padding-top:1mm!important;padding-bottom:1mm!important;line-height:1.1!important}}
+html body #pdf-stage section.page.psych.psych-compact .details{padding-top:1mm!important;padding-bottom:1mm!important;line-height:1.1!important}
+@media print{html body section.page.psych.psych-compact .status-box{padding-top:1mm!important;padding-bottom:1mm!important;min-height:8mm!important}}
+html body #pdf-stage section.page.psych.psych-compact .status-box{padding-top:1mm!important;padding-bottom:1mm!important;min-height:8mm!important}
+@media print{html body section.page.psych.psych-compact table.meds td{padding-top:0!important;padding-bottom:0!important;line-height:1.05!important}}
+html body #pdf-stage section.page.psych.psych-compact table.meds td{padding-top:0!important;padding-bottom:0!important;line-height:1.05!important}
+@media print{html body section.page.psych.psych-compact table.meds td>div{line-height:1.05!important}}
+html body #pdf-stage section.page.psych.psych-compact table.meds td>div{line-height:1.05!important}
+@media print{html body section.page.psych.psych-compact .parent-consent{margin-top:1mm!important;padding-top:.5mm!important}}
+html body #pdf-stage section.page.psych.psych-compact .parent-consent{margin-top:1mm!important;padding-top:.5mm!important}
+@media print{html body section.page.psych.psych-compact .parent-consent .lbl{margin:0!important;line-height:5mm!important}}
+html body #pdf-stage section.page.psych.psych-compact .parent-consent .lbl{margin:0!important;line-height:5mm!important}
+@media print{html body section.page.psych.psych-compact .parent-consent-line{line-height:5mm!important}}
+html body #pdf-stage section.page.psych.psych-compact .parent-consent-line{line-height:5mm!important}

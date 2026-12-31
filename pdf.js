@@ -180,6 +180,11 @@ function splitLongUnit(u, sheet) {
 function paginate(stage, source) {
   var first = sheetFor(stage, source, true);
   if (fits(first)) return [first];
+  if (source.classList.contains('psych')) {
+    first.firstElementChild.classList.add('psych-compact');
+    if (fits(first)) return [first];
+    first.firstElementChild.classList.remove('psych-compact');
+  }
   first.remove();
 
   var units = getUnits(source);

@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v18';
+const SHELL_CACHE = 'ofek-meds-shell-v19';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -11,14 +11,14 @@ const SHELL_FILES = [
   './config.js',
   './manifest.webmanifest',
   './design/ofek-theme.css',
-  './design/ofek-theme.css?v=18',
-  './styles.css?v=18',
+  './design/ofek-theme.css?v=19',
+  './styles.css?v=19',
   './ui.css',
-  './ui.css?v=18',
+  './ui.css?v=19',
   './safe-area.js',
-  './safe-area.js?v=18',
+  './safe-area.js?v=19',
   './pdf.js?v=13',
-  './app.js?v=18',
+  './app.js?v=19',
   './fonts/assistant-hebrew.woff2',
   './fonts/assistant-latin.woff2',
   './fonts/assistant-latin-ext.woff2',

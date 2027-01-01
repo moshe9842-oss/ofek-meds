@@ -169,7 +169,7 @@ html body #app .sheet-frame .page table.meds{border-collapse:separate;border-spa
 html body #app .sheet-frame .page table.meds th{background:var(--ui-teal);color:#fff;border:0;border-bottom:2px solid var(--ui-gold);font-weight:700}
 html body #app .sheet-frame .page table.meds td{background-image:linear-gradient(rgba(255,255,255,.38),rgba(255,255,255,.38));border:0;border-bottom:1px solid #E7EAE3;line-height:1.4}
 html body #app .sheet-frame .page table.meds tbody tr:last-child td{border-bottom:0}
-html body #app .sheet-frame .page table.meds td.part{color:#294D40}
+html body #app .sheet-frame .page table.meds td.part{color:var(--ofek-primary, #4A5A3C)}
 html body #app .sheet-frame .page table.meds [data-mf="drug"]{font-weight:500;color:var(--ui-ink)}
 html body #app .sheet-frame .page table.meds :is([data-mf="time"],[data-mf="dose"]){font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 html body #app .sheet-frame .page > .notes,html body #app .sheet-frame .page .status-box{border-radius:12px;border:1px solid #EBDDBB;background:#FFF9EA;padding:16px}
@@ -704,5 +704,24 @@ html body #app > .bar { background: #fff !important; border-bottom: 1px solid va
 html body #app .bar>b { color: var(--ofek-primary); font-family: var(--ofek-font-display); }
 html body .ui-icon svg { stroke-width: 1.5; }
 html body #app .wrap { margin-top: 28px; margin-bottom: 28px; }
+html body #app .sheet-frame .page table.meds { border-color: var(--ofek-line); }
+html body #app .rx-kupah-bar {
+  background: #F4EFE6;
+  border-color: var(--ofek-line);
+  color: var(--ofek-ink);
+}
+html body #app .rx-kupah-bar.rx-kupah-maccabi { background: var(--ofek-warn-bg); border-color: var(--ofek-warn-line); }
+html body #app .rx-preview { background: #F7F1E8; color: var(--ofek-primary); }
+html body #app .rx-controls input, html body #app .rx-controls select { border-color: var(--ofek-line); }
+html body #app .care-panel-rx { border-color: var(--ofek-accent); background: var(--ofek-warn-bg); }
+html body #app .care-panel-rx h2 { color: var(--ofek-warn); }
+html body #app.ui-color .psych-when,
+html body #app .psych-desc,
+html body #app .psych-when-preview { background: #F4EFE6; border-color: var(--ofek-line); color: var(--ofek-primary); }
+html body #app.ui-color .panel.psych-setup .checks label { background: #F7F1E8; border-color: var(--ofek-line); }
+html body #app.ui-color .panel.psych-setup .checks label:has(input:checked) { background: var(--ofek-primary-soft); border-color: var(--ofek-primary); }
+html body #app.ui-color .logtable tbody tr:nth-child(even) { background: #F7F1E8; }
+html body #app.ui-color .ritem:nth-child(even) { background: #fff; }
+html body .scan-quad polygon { fill: rgba(192, 106, 69, 0.18); stroke: var(--ofek-accent); }
 }
 

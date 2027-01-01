@@ -982,7 +982,7 @@ function detailsHtml(r, psych) {
     (S.editing && !S.print ? '<span class="health-fund-edit">' + healthFundControls(r) + '</span><span class="health-fund-print">' + healthValue + '</span>' : healthValue) + '</div>';
   return '<div class="details">' + dateHtml + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + healthHtml + '</div>';
 }
-var SHADES = { 'בוקר': '#E8F4F1', 'צהריים': '#FBF3DC', 'צהרים': '#FBF3DC', 'אחר צהריים': '#FCEBDD', 'אחר צהרים': '#FCEBDD', 'ערב': '#E6EEF6', 'לפני שינה': '#EFEAF6' };
+var SHADES = { 'בוקר': '#E7EDE0', 'צהריים': '#F6EFE0', 'צהרים': '#F6EFE0', 'אחר צהריים': '#F6E6DC', 'אחר צהרים': '#F6E6DC', 'ערב': '#F3E4DC', 'לפני שינה': '#EDE6DA' };
 
 function medsHtml(r, opts) {
   opts = opts || {};

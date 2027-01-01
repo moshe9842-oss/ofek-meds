@@ -248,6 +248,11 @@ describe('visual safe-area profiles', { concurrency: 3 }, () => {
 
       await page.click('.ritem');
       await page.waitForSelector('.sheet-banner .nav-banner-title', { state: 'visible' });
+      const rowColors = await page.$$eval('table.meds td', (cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor));
+      assert.ok(rowColors.length >= 2, profile.id + ': meds rows missing');
+      rowColors.forEach((color) => {
+        assert.doesNotMatch(color, /rgb\(232,\s*244,\s*241\)|rgb\(230,\s*238,\s*246\)/, profile.id + ': old meds stripe ' + color);
+      });
       await check('resident');
 
       await page.click('[data-act="showRx"]');

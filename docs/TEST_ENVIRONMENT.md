@@ -24,7 +24,13 @@ git pull origin cursor/cloudsql-postgres-backend-22fd
 bash scripts/deploy-test-cloudshell.sh
 ```
 
-The script enables APIs, creates service accounts, writes `DATA_API_SECRET` into Secret Manager, applies schema and least-privilege grants on **ofek_test only**, seeds synthetic sample rows, deploys Cloud Run `ofek-data-api-test` in `me-west1`, and runs the smoke test.
+After the `/health` revision is deployed, the smoke test can be re-run without rebuilding:
+
+```bash
+bash scripts/deploy-test-cloudshell.sh --smoke-only
+```
+
+The script enables APIs, grants `roles/run.builder` to the default compute service account, creates service accounts, writes `DATA_API_SECRET` into Secret Manager, applies schema and least-privilege grants on **ofek_test only**, seeds synthetic sample rows, deploys Cloud Run `ofek-data-api-test` in `me-west1`, and runs the smoke test. The health endpoint is `/health`, not `/healthz`, because Cloud Run reserves some paths ending in `z`.
 
 It prints only the service URL and the smoke-test JSON.
 

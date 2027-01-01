@@ -27,7 +27,9 @@ function createServer(options) {
   const internalAuth = options.internalAuth != null ? options.internalAuth : process.env.INTERNAL_AUTH === '1';
 
   const server = http.createServer(async (req, res) => {
-    if (req.method === 'GET' && (req.url === '/healthz' || req.url === '/')) {
+    const pathOnly = String(req.url || '').split('?')[0];
+    // Cloud Run GFE reserves some paths ending in "z" (including /healthz).
+    if (req.method === 'GET' && (pathOnly === '/health' || pathOnly === '/')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
       return;

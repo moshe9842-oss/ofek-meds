@@ -7,7 +7,8 @@
  *   DATA_API_URL
  *   DATA_API_SECRET
  * Optional:
- *   IDENTITY_TOKEN  - Cloud Run identity token when the service requires auth
+ *   IDENTITY_TOKEN  - Cloud Run identity token (invoker SA or owner)
+ *   REQUIRE_CLOUD_RUN_AUTH=1 - fail if unauthenticated Cloud Run calls succeed
  *   ADMIN_DATABASE_URL - if set, also checks audit-log immutability as the app role
  *   APP_DB_USER
  */
@@ -54,23 +55,33 @@ async function checkAuditImmutability() {
 }
 
 async function main() {
-  const base = process.env.DATA_API_URL;
+  const base = String(process.env.DATA_API_URL || '').replace(/\/$/, '');
   const secret = process.env.DATA_API_SECRET;
   const token = process.env.IDENTITY_TOKEN || '';
+  const requireCloudRunAuth = process.env.REQUIRE_CLOUD_RUN_AUTH === '1';
   if (!base || !secret) {
     console.error('DATA_API_URL and DATA_API_SECRET are required');
     process.exit(1);
   }
+  if (requireCloudRunAuth && !token) {
+    throw new Error('IDENTITY_TOKEN is required when REQUIRE_CLOUD_RUN_AUTH=1');
+  }
+
+  if (requireCloudRunAuth) {
+    const unauth = await fetch(base + '/health');
+    assert(unauth.status === 401 || unauth.status === 403, 'unauthenticated /health was not rejected: ' + unauth.status);
+  }
 
   const healthHeaders = {};
   if (token) healthHeaders.Authorization = 'Bearer ' + token;
-  const health = await fetch(base.replace(/\/$/, '') + '/healthz', { headers: healthHeaders });
-  assert(health.ok, 'healthz failed: ' + health.status);
+  const health = await fetch(base + '/health', { headers: healthHeaders });
+  assert(health.ok, 'health failed: ' + health.status);
 
   const listed = await post(base, secret, token, { action: 'apiBootstrap', email: 'editor.lotem@example.test' });
   assert(listed.json && listed.json.ok === true, 'listed user bootstrap failed: ' + JSON.stringify(listed.json));
   const houses = (listed.json.houses || []).map((h) => h.id);
   assert(houses.length === 1 && houses[0] === 'lotem', 'listed user saw unexpected houses: ' + houses.join(','));
+  assert(houses.indexOf('gefen') < 0 && houses.indexOf('elisha') < 0, 'listed user saw another house');
 
   const unlisted = await post(base, secret, token, { action: 'apiBootstrap', email: 'nobody@example.test' });
   assert(unlisted.json && unlisted.json.ok === false && unlisted.json.error === 'denied', 'unlisted user was not denied');
@@ -79,6 +90,11 @@ async function main() {
   const noSecret = await post(base, 'wrong-secret', token, { action: 'apiBootstrap', email: 'editor.lotem@example.test' });
   assert(noSecret.status === 401, 'request with wrong secret was not rejected');
 
+  if (requireCloudRunAuth) {
+    const noToken = await post(base, secret, '', { action: 'apiBootstrap', email: 'editor.lotem@example.test' });
+    assert(noToken.status === 401 || noToken.status === 403, 'request without Cloud Run identity token was not rejected');
+  }
+
   const audit = await checkAuditImmutability();
   console.log(JSON.stringify({
     ok: true,
@@ -86,6 +102,7 @@ async function main() {
     listedHouses: houses,
     unlistedDenied: true,
     wrongSecretRejected: true,
+    invokerAuth: token ? true : 'local',
     auditImmutable: audit.skipped ? 'skipped' : true
   }));
 }

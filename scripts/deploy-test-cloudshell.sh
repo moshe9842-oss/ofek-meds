@@ -15,6 +15,10 @@ OWNER_EMAIL="${OWNER_EMAIL:-moshe@ofek.care}"
 SECRET_NAME="ofek-data-api-test-secret"
 PROXY_PORT="${PROXY_PORT:-5433}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SMOKE_ONLY=0
+if [[ "${1:-}" == "--smoke-only" ]]; then
+  SMOKE_ONLY=1
+fi
 
 if [[ "${DB_NAME}" != "ofek_test" ]]; then
   echo "Refusing to deploy: database must be ofek_test" >&2
@@ -65,6 +69,10 @@ bind_project_role "user:${OWNER_EMAIL}" "roles/cloudsql.client"
 bind_project_role "user:${OWNER_EMAIL}" "roles/cloudsql.instanceUser"
 bind_project_role "user:${OWNER_EMAIL}" "roles/run.admin"
 bind_project_role "user:${OWNER_EMAIL}" "roles/iam.serviceAccountUser"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+COMPUTE_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+# Source deploys use Cloud Build as the default compute service account.
+bind_project_role "serviceAccount:${COMPUTE_SA}" "roles/run.builder"
 
 echo "==> IAM database users"
 ensure_sql_user() {
@@ -139,29 +147,34 @@ fi
 OWNER_DB_USER_ENC="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$OWNER_EMAIL")"
 export DATABASE_URL="postgres://${OWNER_DB_USER_ENC}@127.0.0.1:${PROXY_PORT}/${DB_NAME}"
 
-echo "==> npm ci, migrations, grants, synthetic seed"
+echo "==> npm ci"
 npm ci --omit=dev
-# pg is a runtime dependency; migrations use it.
-REQUIRE_CLOUDSQL_SUPERUSER=1 node scripts/apply-migrations.js
-APP_DB_USER="$RUNTIME_DB_USER" node scripts/grant-iam-app-user.js
-node scripts/generate-sample-data.js
-node scripts/migrate-sheets-to-pg.js --input tests/data/sample-sheets.json
 
-echo "==> Deploy Cloud Run ${SERVICE}"
-gcloud run deploy "$SERVICE" \
-  --project "$PROJECT_ID" \
-  --region "$REGION" \
-  --source "$ROOT" \
-  --service-account "$RUNTIME_SA" \
-  --no-allow-unauthenticated \
-  --min-instances 0 \
-  --max-instances 3 \
-  --memory 512Mi \
-  --cpu 1 \
-  --timeout 60 \
-  --set-env-vars "INSTANCE_CONNECTION_NAME=${CONNECTION_NAME},DB_USER=${RUNTIME_DB_USER},DB_NAME=${DB_NAME},DB_IAM_AUTH=1,INTERNAL_AUTH=1,OWNER_EMAIL=${OWNER_EMAIL},PG_POOL_MAX=4" \
-  --set-secrets "DATA_API_SECRET=${SECRET_NAME}:latest" \
-  --quiet
+if [[ "$SMOKE_ONLY" -eq 0 ]]; then
+  echo "==> migrations, grants, synthetic seed"
+  REQUIRE_CLOUDSQL_SUPERUSER=1 node scripts/apply-migrations.js
+  APP_DB_USER="$RUNTIME_DB_USER" node scripts/grant-iam-app-user.js
+  node scripts/generate-sample-data.js
+  node scripts/migrate-sheets-to-pg.js --input tests/data/sample-sheets.json
+
+  echo "==> Deploy Cloud Run ${SERVICE}"
+  gcloud run deploy "$SERVICE" \
+    --project "$PROJECT_ID" \
+    --region "$REGION" \
+    --source "$ROOT" \
+    --service-account "$RUNTIME_SA" \
+    --no-allow-unauthenticated \
+    --min-instances 0 \
+    --max-instances 3 \
+    --memory 512Mi \
+    --cpu 1 \
+    --timeout 60 \
+    --set-env-vars "INSTANCE_CONNECTION_NAME=${CONNECTION_NAME},DB_USER=${RUNTIME_DB_USER},DB_NAME=${DB_NAME},DB_IAM_AUTH=1,INTERNAL_AUTH=1,OWNER_EMAIL=${OWNER_EMAIL},PG_POOL_MAX=4" \
+    --set-secrets "DATA_API_SECRET=${SECRET_NAME}:latest" \
+    --quiet
+else
+  echo "==> Smoke-only: skipping migrations and Cloud Run deploy"
+fi
 
 SERVICE_URL="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
 
@@ -177,11 +190,16 @@ gcloud iam service-accounts add-iam-policy-binding "$INVOKER_SA" \
   --role="roles/iam.serviceAccountTokenCreator" --quiet >/dev/null
 
 echo "==> Smoke test"
-IDENTITY_TOKEN="$(gcloud auth print-identity-token --audiences="$SERVICE_URL")"
+# Mint the identity token as the invoker SA, matching the Apps Script path.
+IDENTITY_TOKEN="$(gcloud auth print-identity-token \
+  --impersonate-service-account="$INVOKER_SA" \
+  --audiences="$SERVICE_URL" \
+  --include-email)"
 DATA_API_SECRET="$(gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$PROJECT_ID")"
 export DATA_API_URL="$SERVICE_URL"
 export DATA_API_SECRET
 export IDENTITY_TOKEN
+export REQUIRE_CLOUD_RUN_AUTH=1
 export ADMIN_DATABASE_URL="$DATABASE_URL"
 export APP_DB_USER="$RUNTIME_DB_USER"
 SMOKE_JSON="$(node scripts/smoke-deployed-api.js)"

@@ -52,5 +52,8 @@ describe('deployed-api smoke script against local server', () => {
     }));
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /"ok":true/);
+    assert.match(r.stdout, /"unlistedDenied":true/);
+    const health = await fetch(base + '/health');
+    assert.equal(health.status, 200);
   });
 });

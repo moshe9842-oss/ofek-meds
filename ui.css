@@ -435,3 +435,45 @@ html body #app .resident-tabs{display:flex;flex-wrap:nowrap;gap:6px;padding:6px;
 html body #app .resident-tabs .btn{flex:1 1 0;min-width:0;padding:8px 6px!important;font-size:15px!important;white-space:nowrap;gap:4px;justify-content:center;align-items:center}
 html body #app .resident-tabs .btn .ui-icon svg{width:16px;height:16px}
 html body #app .resident-tabs .tab-count{margin-right:2px;padding:0 6px;font-size:12px;line-height:1.5;flex-shrink:0}
+
+/* iPhone home-screen safe area. black-translucent draws under the status bar. */
+:root{
+ --ofek-safe-top:constant(safe-area-inset-top);
+ --ofek-safe-top:env(safe-area-inset-top,0px);
+ --ofek-safe-right:constant(safe-area-inset-right);
+ --ofek-safe-right:env(safe-area-inset-right,0px);
+ --ofek-safe-bottom:constant(safe-area-inset-bottom);
+ --ofek-safe-bottom:env(safe-area-inset-bottom,0px);
+ --ofek-safe-left:constant(safe-area-inset-left);
+ --ofek-safe-left:env(safe-area-inset-left,0px);
+ --ofek-banner-height:0px;
+}
+html body::before{
+ height:var(--ofek-safe-top)!important;
+ background:#0B5A4A!important;
+ z-index:300!important;
+}
+html body #app{
+ padding-left:var(--ofek-safe-left);
+ padding-right:var(--ofek-safe-right);
+ padding-bottom:var(--ofek-safe-bottom);
+}
+html body #app .nav-banner,
+html body #app > .sheet-banner{
+ position:sticky!important;
+ top:0!important;
+ z-index:40!important;
+ margin-top:0!important;
+ padding-top:calc(12px + var(--ofek-safe-top))!important;
+ padding-left:max(12px,var(--ofek-safe-left))!important;
+ padding-right:max(12px,var(--ofek-safe-right))!important;
+}
+html body #app > .bar{
+ top:var(--ofek-banner-height)!important;
+ padding-left:max(8px,var(--ofek-safe-left))!important;
+ padding-right:max(8px,var(--ofek-safe-right))!important;
+}
+html body #app > .bar.sheet-view-bar,
+html body #app > .bar.sheet-edit-bar{
+ top:var(--ofek-banner-height)!important;
+}

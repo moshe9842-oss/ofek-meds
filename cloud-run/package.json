@@ -1,0 +1,8 @@
+{
+  "name": "ofek-meds-data-api",
+  "private": true,
+  "main": "server.js",
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}

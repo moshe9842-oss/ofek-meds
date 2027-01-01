@@ -1,0 +1,1003 @@
+<script>
+
+(function () {
+'use strict';
+
+var LOCAL = !!window.LOCAL_DATA;
+var S = {
+  data: null, email: '', canEdit: false,
+  view: 'home', houseId: null, residentId: null,
+  editing: false, draft: null, dirty: false,
+  print: null, // {kind:'resident'|'house'|'psych', ...}
+  psych: null,
+  showRemoved: false
+};
+
+var app = document.getElementById('app');
+
+// ------------------------------------------------------------ helpers
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function toast(msg, err) {
+  var t = document.getElementById('toast');
+  t.textContent = msg; t.hidden = false; t.className = 'toast' + (err ? ' err' : '');
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, err ? 7000 : 3500);
+}
+function houses() { return (S.data && S.data.houses) || []; }
+function house(id) { return houses().filter(function (h) { return h.id === id; })[0]; }
+function resident(hid, rid) { var h = house(hid); return h && h.residents.filter(function (r) { return r.id === rid; })[0]; }
+function clone(x) { return JSON.parse(JSON.stringify(x)); }
+function logo(k) { return (window.LOGOS && window.LOGOS[k]) || ''; }
+
+// server calls: google.script.run in the deployed app, in-memory mock for local preview
+function call(fn, arg) {
+  return new Promise(function (resolve, reject) {
+    if (LOCAL) { setTimeout(function () { try { resolve(window.LOCAL_API[fn](arg)); } catch (e) { reject(e); } }, 10); return; }
+    var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+    if (arg === undefined) r[fn](); else r[fn](arg);
+  });
+}
+
+// ------------------------------------------------------------ text rendering
+var SUFFIX = 'באישור מנהל בלבד';
+function noteHtml(text) {
+  var t = String(text == null ? '' : text);
+  var i = t.lastIndexOf(SUFFIX);
+  if (i >= 0 && t.slice(i + SUFFIX.length).trim() === '') {
+    return esc(t.slice(0, i)) + '<span class="red">' + esc(t.slice(i)) + '</span>';
+  }
+  return esc(t);
+}
+function headerHtml(houseObj, title) {
+  return '<div class="hdr">' +
+    '<div class="lg right"><img alt="" src="' + logo(houseObj.logo) + '"></div>' +
+    '<div class="ttl">' + esc(title) + '</div>' +
+    '<div class="lg left"><img alt="" src="' + logo('ofek') + '"></div>' +
+    '</div>';
+}
+function detailsHtml(r, psych) {
+  var ed = S.editing && !psych ? ' contenteditable="plaintext-only" spellcheck="false"' : '';
+  var f = function (field, cls, label) {
+    return '<div class="' + cls + '">' + (label ? esc(label) + ' ' : '') + '<span' + ed + ' data-rf="' + field + '">' + esc(r[field]) + '</span></div>';
+  };
+  if (psych) {
+    return '<div class="details"><div class="d"><span class="date-label">תאריך הביקור:</span> <span dir="ltr" data-rf="date">' + esc(r.date) + '</span></div>' +
+      f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
+  }
+  return '<div class="details">' + f('date', 'd', '') + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + '</div>';
+}
+var SHADES = { 'בוקר': '#E8F4F1', 'צהריים': '#FBF3DC', 'צהרים': '#FBF3DC', 'אחר צהריים': '#FCEBDD', 'אחר צהרים': '#FCEBDD', 'ערב': '#E6EEF6', 'לפני שינה': '#EFEAF6' };
+
+function medsHtml(r, opts) {
+  opts = opts || {};
+  var rows = r.medications.filter(function (m) { return !m.removed || (S.editing && S.showRemoved); });
+  if (!rows.length && !(S.editing && r.medications.length)) {
+    if (!r.medications.length && !S.editing) return '';
+    if (!S.editing) return '';
+  }
+  var ed = S.editing ? ' contenteditable="plaintext-only" spellcheck="false"' : '';
+  var h = '<table class="meds"><colgroup><col class="c0"><col class="c1"><col class="c2"><col class="c3">' + (S.editing ? '<col class="tools-col">' : '') + '</colgroup>';
+  h += '<thead><tr><th></th><th>שעה</th><th>שם התרופה</th><th>מינון</th>' + (S.editing ? '<th class="tools"></th>' : '') + '</tr></thead><tbody>';
+  rows.forEach(function (m) {
+    var bg = SHADES[String(m.partOfDay).trim()] || '#FFFFFF';
+    var cell = function (f) { return '<td style="background:' + bg + '"' + (f === 'partOfDay' ? ' class="part"' : '') + '><div' + ed + ' data-mid="' + esc(m.id || m.tmp) + '" data-mf="' + f + '">' + esc(m[f]) + '</div></td>'; };
+    h += '<tr' + (m.removed ? ' class="removed"' : '') + ' data-row="' + esc(m.id || m.tmp) + '">' + cell('partOfDay') + cell('time') + cell('drug') + cell('dose');
+    if (S.editing) {
+      var key = esc(m.id || m.tmp);
+      h += '<td class="tools"><div class="rowtools">' +
+        (m.removed ? '<button class="btn small" data-act="restoreMed" data-k="' + key + '">החזר</button>'
+                   : '<button class="btn small warn remove-med" data-act="removeMed" data-k="' + key + '" title="הסר" aria-label="הסר">✕</button>') +
+        '</div></td>';
+    }
+    h += '</tr>';
+  });
+  h += '</tbody></table>';
+  return h;
+}
+
+function allNotes(r) {
+  return r.sos.concat(r.notes).sort(function (a, b) { return a.order - b.order; });
+}
+function notesHtml(r) {
+  var list = allNotes(r).filter(function (n) { return !n.removed || (S.editing && S.showRemoved); });
+  if (!list.length && !S.editing) return '';
+  var ed = S.editing ? ' contenteditable="plaintext-only" spellcheck="false"' : '';
+  var h = '<div class="notes">';
+  if (!list.length) h += '<div class="ln empty">אין SOS או הערות</div>';
+  list.forEach(function (n) {
+    var key = esc(n.id || n.tmp);
+    h += '<div class="ln' + (n.removed ? ' removed' : '') + '"><span' + ed + ' data-nid="' + key + '">' + noteHtml(n.text) + '</span>';
+    if (S.editing) {
+      h += ' <span class="rowtools" style="display:inline-flex">' +
+        '<button class="btn small" data-act="toggleKind" data-k="' + key + '">' + (n.kind === 'sos' ? 'SOS' : 'הערה') + '</button>' +
+        (n.removed ? '<button class="btn small" data-act="restoreNote" data-k="' + key + '">החזר</button>' : '<button class="btn small warn" data-act="removeNote" data-k="' + key + '">הסר</button>') +
+        '</span>';
+    }
+    h += '</div>';
+  });
+  h += '</div>';
+  return h;
+}
+
+function cardexPage(h, r, psych) {
+  var cls = 'page' + (S.editing && !psych ? ' editing' : '') + (psych ? ' psych' : '');
+  if (psych && r.medications.filter(function (m) { return !m.removed; }).length >= 15) cls += ' psych-long';
+  var title = psych ? psychTitle(r) : ('קרדקס תרופות - ' + h.name);
+  var out = '<section class="' + cls + '">' + headerHtml(h, title) + '<div class="gap"></div>';
+  out += detailsHtml(psych ? Object.assign({}, r, { date: psychDateTime() }) : r, psych);
+  if (psych) {
+    var desc = psychDescriptions[r.id] || '';
+    out += '<div class="gap"></div><div class="status-box"><div class="status-edit noprint"><label class="lb">' +
+      '<span>תיאור מצב:</span><textarea class="status-textarea status-inline" dir="rtl" data-psych-desc="' + esc(r.id) + '" rows="3" placeholder="כתיבת תיאור המצב">' +
+      escDesc(desc) + '</textarea></label></div>' +
+      '<div class="status-print"><span class="lb">תיאור מצב:</span><span class="status-text">' + statusPrintText(desc) + '</span></div></div>';
+    out += '<div class="lbl">טיפול תרופתי</div>';
+  } else {
+    out += '<div class="gap s"></div>';
+  }
+  var m = medsHtml(r);
+  out += m;
+  var n = notesHtml(r);
+  if (n) out += '<div class="gap s"></div>' + n;
+  if (psych) {
+    out += '<div class="lbl">המלצות רפואיות:</div><div class="wl"></div><div class="wl"></div><div class="wl"></div>';
+  }
+  out += '</section>';
+  return out;
+}
+// Psychiatrist-visit descriptions exist only in memory while the page is open.
+// They are never written to the sheet or to browser storage.
+var psychDescriptions = Object.create(null);
+
+function escDesc(t) {
+  // The HTML parser drops one newline directly after <textarea>; add one to preserve the text.
+  return '\n' + esc(t);
+}
+function statusPrintText(desc) {
+  if (!desc || !String(desc).trim()) return '';
+  return ' ' + esc(desc);
+}
+function psychDateTime() {
+  if (!S.psych) return '';
+  var d = S.psych.date || '';
+  var t = S.psych.time || '';
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  var date = m ? m[3] + '.' + m[2] + '.' + m[1].slice(-2) : '';
+  var tm = /^(\d{2}):(\d{2})/.exec(t);
+  var time = tm ? tm[1] + ':' + tm[2] : '';
+  if (date && time) return date + ', ' + time;
+  return date || time;
+}
+function psychTitle(r) {
+  var p = (S.psych && S.psych.prefix) || 'ביקור פסיכיאטר';
+  return p + ' - ' + r.name;
+}
+function coverPage(h) {
+  return '<section class="page cover"><div class="logos"><img alt="" src="' + logo(h.logo) + '"><img alt="" src="' + logo('ofek') + '"></div>' +
+    '<div class="box"><div class="t">קרדקס תרופות - ' + esc(h.name) + '</div><div class="d">' + esc(h.date) + '</div></div></section>';
+}
+
+// ------------------------------------------------------------ direct printing
+// Open the window synchronously in the click handler so the browser treats it as
+// a user action. The original screen and its form state remain unchanged.
+function waitForPrintAssets(win) {
+  var doc = win.document;
+  return new Promise(function (resolve) {
+    var finished = false;
+    var timer;
+    function done() {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve();
+    }
+    // A network failure must not prevent printing indefinitely.
+    timer = setTimeout(done, 8000);
+    try {
+      var links = Array.prototype.map.call(doc.querySelectorAll('link[rel="stylesheet"]'), function (link) {
+        if (link.sheet) return Promise.resolve();
+        return new Promise(function (loaded) {
+          link.addEventListener('load', loaded, { once: true });
+          link.addEventListener('error', loaded, { once: true });
+        });
+      });
+      var images = Array.prototype.map.call(doc.images, function (img) {
+        if (img.complete) return Promise.resolve();
+        return new Promise(function (loaded) {
+          img.addEventListener('load', loaded, { once: true });
+          img.addEventListener('error', loaded, { once: true });
+        });
+      });
+      Promise.all(links.concat(images)).then(function () {
+        if (!doc.fonts) return;
+        var fonts = [];
+        if (doc.fonts.load) {
+          ['400', '500', '700'].forEach(function (weight) {
+            fonts.push(doc.fonts.load(weight + " 16px 'David Libre'", doc.body.textContent || 'א').catch(function () {}));
+          });
+        }
+        return Promise.all(fonts).then(function () { return doc.fonts.ready; });
+      }).then(done, done);
+    } catch (e) { done(); }
+  });
+}
+
+var fallbackPrintContent = null;
+
+function clearFallbackPrint() {
+  var old = document.getElementById('direct-print-fallback');
+  if (old) old.remove();
+  document.body.classList.remove('direct-fallback-active');
+  fallbackPrintContent = null;
+}
+
+function printInCurrentFrame(pages) {
+  clearFallbackPrint();
+  var container = document.createElement('div');
+  container.id = 'direct-print-fallback';
+  container.innerHTML = pages;
+  document.body.appendChild(container);
+  document.body.classList.add('direct-fallback-active');
+  fallbackPrintContent = pages;
+  try {
+    window.print();
+  } catch (e) {
+    toast('לא ניתן לפתוח את חלון ההדפסה', true);
+  }
+}
+
+function printDirect(p) {
+  var win = null;
+  try { win = window.open('', '_blank'); } catch (e) { win = null; }
+
+  var holder = document.createElement('div');
+  holder.innerHTML = printPages(p);
+  var pages = Array.prototype.map.call(holder.querySelectorAll('section.page'), function (page) {
+    Array.prototype.forEach.call(page.querySelectorAll('.noprint'), function (el) { el.remove(); });
+    return '<div class="sheet-frame">' + page.outerHTML + '</div>';
+  }).join('');
+  if (!pages) {
+    if (win) { try { win.close(); } catch (e) {} }
+    toast('אין דפים להדפסה', true);
+    return;
+  }
+
+  if (!win) {
+    clearFallbackPrint();
+    printInCurrentFrame(pages);
+    return;
+  }
+
+  try {
+    var resources = '';
+    Array.prototype.forEach.call(document.querySelectorAll('style, link[rel="stylesheet"]'), function (el) {
+      if (el.tagName === 'STYLE') {
+        resources += '<style>' + el.textContent + '<' + '/style>';
+      } else {
+        resources += '<link rel="stylesheet" href="' + esc(el.href) + '">';
+      }
+    });
+    var html = '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>' + esc(document.title) + '</title>' + resources + '</head>' +
+      '<body class="direct-print-window">' +
+      '<div class="bar noprint"><button type="button" class="btn primary" id="printAgain">הדפסה</button>' +
+      '<button type="button" class="btn" id="closePrint">סגירה</button></div>' +
+      '<div id="app">' + pages + '</div></body></html>';
+    var doc = win.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    doc.getElementById('printAgain').addEventListener('click', function () { win.focus(); win.print(); });
+    doc.getElementById('closePrint').addEventListener('click', function () { win.close(); });
+  } catch (e) {
+    try { win.close(); } catch (ignore) {}
+    printInCurrentFrame(pages);
+    return;
+  }
+
+  clearFallbackPrint();
+  waitForPrintAssets(win).then(function () {
+    if (win.closed) return;
+    try {
+      win.focus();
+      win.print();
+    } catch (e) {
+      // The separate window still contains the document and its print button.
+      toast('לא ניתן לפתוח אוטומטית את ההדפסה. אפשר להדפיס מהחלון שנפתח.', true);
+    }
+  });
+}
+
+// Clear a fallback copy only after the browser finishes printing and the user
+// interacts again, so a later Ctrl+P prints the current screen.
+function clearFinishedFallback(e) {
+  if (document.body.getAttribute('data-fallback-finished') === '1') {
+    document.body.removeAttribute('data-fallback-finished');
+    clearFallbackPrint();
+  }
+}
+window.addEventListener('afterprint', function () {
+  if (fallbackPrintContent !== null) document.body.setAttribute('data-fallback-finished', '1');
+});
+document.addEventListener('pointerdown', clearFinishedFallback, true);
+document.addEventListener('click', function (e) {
+  // Keyboard activation may generate a click without a preceding pointer event.
+  if (document.body.getAttribute('data-fallback-finished') === '1') clearFinishedFallback(e);
+}, true);
+
+// ------------------------------------------------------------ views
+function bar(inner) { return '<div class="bar noprint">' + inner + '</div>'; }
+
+function renderHome() {
+  var fws = [];
+  houses().forEach(function (h) { if (fws.indexOf(h.framework) < 0) fws.push(h.framework); });
+  var out = bar('<b>קרדקס תרופות - אופק</b><span class="sp"></span><span class="who">' + esc(S.email) + '</span>' +
+    '<button class="btn" data-act="log">יומן שינויים</button><button class="btn" data-act="reload">רענון</button>');
+  out += '<div class="wrap home"><div class="logos"><img alt="" src="' + logo('ofek') + '"></div><h1>קרדקס תרופות</h1>';
+  fws.forEach(function (fw) {
+    out += '<div class="fw">' + esc(fw) + '</div><div class="houses">';
+    houses().filter(function (h) { return h.framework === fw; }).forEach(function (h) {
+      var n = h.residents.filter(function (r) { return !r.removed; }).length;
+      out += '<div class="house-card" data-act="house" data-k="' + esc(h.id) + '"><img alt="" src="' + logo(h.logo) + '"><div class="nm">' + esc(h.name) + '</div><div>' + n + ' דיירים</div></div>';
+    });
+    out += '</div>';
+  });
+  out += '<p style="text-align:center;color:#678">עודכן לאחרונה בטעינה: ' + esc(S.data.loadedAt || '') + '</p></div>';
+  return out;
+}
+
+function renderHouse() {
+  var h = house(S.houseId);
+  if (!h) { S.view = 'home'; return renderHome(); }
+  var out = bar('<button class="btn" data-act="home">→ כל הבתים</button><b>' + esc(h.framework) + ' / ' + esc(h.name) + '</b><span class="sp"></span>' +
+    (S.canEdit ? '<button class="btn primary" data-act="addResident">+ הוספת דייר</button>' : '') +
+    '<span class="house-print-options"><button class="btn primary" data-act="printHouse">הדפסת כל הבית</button>' +
+    '<label class="house-cover-option"><input type="checkbox" id="houseCover"' + (houseCovers[h.id] ? ' checked' : '') + '> כולל שער</label></span>' +
+    '<button class="btn" data-act="psychSetup">טפסים לביקור פסיכיאטר</button>' +
+    '<button class="btn" data-act="log">יומן שינויים</button><button class="btn" data-act="reload">רענון</button>');
+  out += '<div class="wrap"><div class="rlist">';
+  h.residents.forEach(function (r, i) {
+    if (r.removed && !S.showRemoved) return;
+    out += '<div class="ritem' + (r.removed ? ' removed' : '') + '" data-act="resident" data-k="' + esc(r.id) + '"><span class="num">' + (i + 1) + '</span><span>' + esc(r.name) + '</span><span class="meta">' + esc(r.idNumber) + '</span></div>';
+  });
+  out += '</div></div>';
+  return out;
+}
+
+function currentResident() {
+  if (S.editing && S.draft) return S.draft;
+  return resident(S.houseId, S.residentId);
+}
+
+function renderResident() {
+  var h = house(S.houseId);
+  var r = currentResident();
+  if (!h || !r) { S.view = 'house'; return renderHouse(); }
+  var out;
+  if (S.editing) {
+    out = bar('<b>עריכה: ' + esc(r.name) + '</b><span class="sp"></span>' +
+      '<span class="status' + (S.dirty ? ' dirty' : '') + '">' + (S.dirty ? 'יש שינויים שלא נשמרו' : 'אין שינויים') + '</span>' +
+      '<input class="reason" id="reason" type="text" placeholder="סיבת השינוי (לא חובה)">' +
+      '<button class="btn primary" data-act="save"' + (S.dirty ? '' : ' disabled') + '>שמירה</button>' +
+      '<button class="btn" data-act="cancelEdit">ביטול</button>');
+    out += '<div class="editbar noprint">' +
+      '<button class="btn" data-act="addMed">+ הוספת שורת תרופה</button>' +
+      '<button class="btn" data-act="addSos">+ הוספת שורת SOS</button>' +
+      '<button class="btn" data-act="addNote">+ הוספת הערה</button>' +
+      '<label><input type="checkbox" data-act="toggleRemoved"' + (S.showRemoved ? ' checked' : '') + '> הצגת שורות שהוסרו</label>' +
+      '</div>';
+  } else {
+    out = bar('<button class="btn" data-act="house" data-k="' + esc(h.id) + '">→ ' + esc(h.name) + '</button><b>' + esc(r.name) + '</b><span class="sp"></span>' +
+      (S.canEdit ? '<button class="btn primary" data-act="edit">עריכה</button>' : '<span class="status">צפייה בלבד</span>') +
+      '<button class="btn" data-act="printResident">הדפסה</button>' +
+      '<button class="btn" data-act="reload">רענון</button>');
+  }
+  out += cardexPage(h, r, false);
+  return out;
+}
+
+var houseCovers = Object.create(null);
+
+function printPages(p) {
+  var out = '';
+  if (p.kind === 'resident') {
+    out += cardexPage(house(p.houseId), resident(p.houseId, p.residentId), false);
+  } else if (p.kind === 'house') {
+    var h = house(p.houseId);
+    if (p.cover) out += coverPage(h);
+    h.residents.filter(function (r) { return !r.removed; }).forEach(function (r) { out += cardexPage(h, r, false); });
+  } else if (p.kind === 'psych') {
+    var h2 = house(p.houseId);
+    h2.residents.filter(function (r) { return p.ids.indexOf(r.id) >= 0 && !r.removed; }).forEach(function (r) { out += cardexPage(h2, r, true); });
+  }
+  return out;
+}
+
+function renderPsychSetup() {
+  var h = house(S.houseId);
+  var ps = S.psych;
+  var list = h.residents.filter(function (r) { return !r.removed; });
+  var out = bar('<button class="btn" data-act="house" data-k="' + esc(h.id) + '">→ ' + esc(h.name) + '</button><b>טפסים לביקור פסיכיאטר - ' + esc(h.name) + '</b>');
+  out += '<div class="panel psych-setup"><h2>טפסים לביקור פסיכיאטר</h2>' +
+    '<div class="psych-when">' +
+    '<div class="psych-picker"><label for="psychDate">תאריך הביקור</label><input type="date" id="psychDate" value="' + esc(ps.date || '') + '"></div>' +
+    '<div class="psych-picker"><label for="psychTime">שעת הביקור</label><input type="time" id="psychTime" value="' + esc(ps.time || '') + '"></div>' +
+    '</div>' +
+    '<div class="psych-when-preview" id="psychWhenPreview">' + psychWhenPreview() + '</div>' +
+    '<label for="psychPrefix">תחילת הכותרת</label><input type="text" id="psychPrefix" value="' + esc(ps.prefix) + '">' +
+    '<div class="psych-help">בטופס יופיעו תחילת הכותרת, מקף ושם הדייר.</div>' +
+    '<label>דיירים</label><div class="checks">';
+  list.forEach(function (r) {
+    out += '<label><input type="checkbox" class="psychRes" value="' + esc(r.id) + '"' + (ps.ids.indexOf(r.id) >= 0 ? ' checked' : '') + '> ' + esc(r.name) + '</label>';
+  });
+  out += '</div><p><button class="btn small" data-act="psychAll">בחירת כולם</button> <button class="btn small" data-act="psychNone">ניקוי בחירה</button></p>' +
+    '<h3>תיאור מצב</h3>' +
+    '<p class="psych-help">התיאור מודפס בטופס ואינו נשמר בגיליון. תיבה ריקה תודפס ריקה, למילוי בכתב יד. התרופות, ה-SOS וההערות נלקחים מהקרדקס הנוכחי.</p>' +
+    '<div id="psychNoDesc" class="psych-help"' + (ps.ids.length ? ' hidden' : '') + '>בחרו דיירים כדי למלא לכל אחד תיאור מצב.</div>';
+  list.forEach(function (r) {
+    var selected = ps.ids.indexOf(r.id) >= 0;
+    out += '<div class="psych-desc"' + (selected ? '' : ' hidden') + ' data-desc-for="' + esc(r.id) + '">' +
+      '<label for="psych-desc-' + esc(r.id) + '">' + esc(r.name) + '</label>' +
+      '<textarea class="status-textarea" id="psych-desc-' + esc(r.id) + '" dir="rtl" rows="3" data-psych-desc="' + esc(r.id) + '" placeholder="כתיבת תיאור המצב">' +
+      escDesc(psychDescriptions[r.id] || '') + '</textarea></div>';
+  });
+  out += '<button class="btn primary psych-make" data-act="psychMake">הפקה/הדפסה</button></div>';
+  return out;
+}
+
+function psychWhenPreview() {
+  var v = psychDateTime();
+  return '<span>בטופס:</span> ' + (v ? '<span dir="ltr">' + esc(v) + '</span>' : '<span>תאריך ושעה לא נבחרו</span>');
+}
+
+function updatePsychSelection() {
+  var ids = Array.prototype.map.call(document.querySelectorAll('.psychRes:checked'), function (c) { return c.value; });
+  S.psych.ids = ids;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-desc-for]'), function (el) {
+    el.hidden = ids.indexOf(el.dataset.descFor) < 0;
+  });
+  var none = document.getElementById('psychNoDesc');
+  if (none) none.hidden = ids.length > 0;
+}
+
+document.addEventListener('input', function (e) {
+  var t = e.target;
+  if (!t || !S.psych) return;
+  if (t.hasAttribute && t.hasAttribute('data-psych-desc')) {
+    psychDescriptions[t.getAttribute('data-psych-desc')] = t.value;
+    var page = t.closest('.psych');
+    if (page) {
+      var printed = page.querySelector('.status-text');
+      if (printed) printed.innerHTML = statusPrintText(t.value);
+    }
+  } else if (S.view === 'psychSetup') {
+    if (t.id === 'psychDate' || t.id === 'psychTime') {
+      if (t.id === 'psychDate') S.psych.date = t.value;
+      else S.psych.time = t.value;
+      var pv = document.getElementById('psychWhenPreview');
+      if (pv) pv.innerHTML = psychWhenPreview();
+    } else if (t.id === 'psychPrefix') {
+      S.psych.prefix = t.value;
+    }
+  }
+});
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (!t || !S.psych || S.view !== 'psychSetup') return;
+  if (t.classList && t.classList.contains('psychRes')) updatePsychSelection();
+  if (t.id === 'psychDate' || t.id === 'psychTime') {
+    if (t.id === 'psychDate') S.psych.date = t.value;
+    else S.psych.time = t.value;
+    var pv = document.getElementById('psychWhenPreview');
+    if (pv) pv.innerHTML = psychWhenPreview();
+  }
+});
+
+function renderLog(rows) {
+  var out = bar('<button class="btn" data-act="home">→ חזרה</button><b>יומן שינויים</b>');
+  out += '<div class="wrap" style="max-width:1200px"><table class="logtable"><thead><tr><th>זמן (שעון ישראל)</th><th>משתמש</th><th>בית</th><th>דייר</th><th>פריט</th><th>שדה</th><th>ערך קודם</th><th>ערך חדש</th><th>פעולה</th></tr></thead><tbody>';
+  rows.forEach(function (r) { out += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+  if (!rows.length) out += '<tr><td colspan="9">אין עדיין שינויים</td></tr>';
+  out += '</tbody></table></div>';
+  return out;
+}
+
+function render() {
+  if (!S.data) return;
+  if (S.view === 'home') app.innerHTML = renderHome();
+  else if (S.view === 'house') app.innerHTML = renderHouse();
+  else if (S.view === 'resident') app.innerHTML = renderResident();
+  else if (S.view === 'psychSetup') app.innerHTML = renderPsychSetup();
+  prepareSheets();
+  decorateNavigation();
+  window.scrollTo(0, 0);
+}
+
+// Color and branding for navigation screens only; never applied to A4 sheets.
+function addSheetScreenBanner() {
+  var toolbar = app.querySelector(':scope > .bar');
+  if (!toolbar || app.querySelector('.sheet-banner')) return;
+  var h = null, title = '', subtitle = '';
+  if (S.view === 'resident') {
+    h = house(S.houseId);
+    var r = currentResident();
+    title = r ? (S.editing ? 'עריכה: ' : '') + r.name : '';
+    subtitle = h ? h.name : '';
+  } else if (S.view === 'print' && S.print) {
+    h = house(S.print.houseId);
+    if (S.print.kind === 'resident') {
+      var pr = resident(S.print.houseId, S.print.residentId);
+      title = pr ? pr.name : '';
+      subtitle = (h ? h.name + ' · ' : '') + 'תצוגת הדפסה';
+    } else {
+      title = h ? h.name : '';
+      subtitle = S.print.kind === 'psych' ? 'טפסים לביקור פסיכיאטר' : 'תצוגת הדפסה';
+    }
+  }
+  if (!h) return;
+  var banner = document.createElement('div');
+  banner.className = 'nav-banner sheet-banner noprint';
+  banner.innerHTML = '<div class="nav-banner-inner"><div class="nav-logo"><img alt="" src="' + logo(h.logo) + '"></div>' +
+    '<div><div class="nav-banner-title">' + esc(title) + '</div><div class="nav-banner-sub">' + esc(subtitle) + '</div></div></div>';
+  app.insertBefore(banner, toolbar);
+  toolbar.classList.add(S.view === 'resident' && S.editing ? 'sheet-edit-bar' : 'sheet-view-bar');
+}
+
+function decorateNavigation(isLog) {
+  var active = !!isLog || S.view === 'home' || S.view === 'house' || S.view === 'psychSetup';
+  if (app.querySelector('section.page')) active = false;
+  app.classList.toggle('ui-color', active);
+  if (!active) {
+    app.classList.remove('ui-log');
+    if (!isLog && app.querySelector('section.page')) addSheetScreenBanner();
+    return;
+  }
+  var toolbar = app.querySelector('.bar');
+  if (!toolbar || app.querySelector('.nav-banner')) return;
+  app.classList.toggle('ui-log', !!isLog);
+
+  var h = (!isLog && S.view === 'house') || (!isLog && S.view === 'psychSetup') ? house(S.houseId) : null;
+  var logoKey = h ? h.logo : 'ofek';
+  var title = h ? h.name : 'קרדקס תרופות';
+  var subtitle = h ? h.framework : 'אופק בכפר';
+  if (!isLog && S.view === 'psychSetup') subtitle = (h ? h.framework + ' · ' : '') + 'טפסים לביקור פסיכיאטר';
+  if (isLog) {
+    title = 'יומן שינויים';
+    subtitle = 'קרדקס תרופות';
+  }
+  var banner = document.createElement('div');
+  banner.className = 'nav-banner noprint';
+  banner.innerHTML = '<div class="nav-banner-inner"><div class="nav-logo"><img alt="" src="' + logo(logoKey) + '"></div>' +
+    '<div><div class="nav-banner-title">' + esc(title) + '</div><div class="nav-banner-sub">' + esc(subtitle) + '</div></div></div>';
+  toolbar.parentNode.insertBefore(banner, toolbar);
+  var inner = document.createElement('div');
+  inner.className = 'nav-bar-inner';
+  while (toolbar.firstChild) inner.appendChild(toolbar.firstChild);
+  toolbar.appendChild(inner);
+  var titleEl = inner.querySelector(':scope > b');
+  if (titleEl) titleEl.classList.add('nav-duplicate-title');
+  var buttons = Array.prototype.filter.call(inner.children, function (el) { return el.matches('button') || el.matches('.house-print-options'); });
+  if (buttons.length % 2 === 1) buttons[buttons.length - 1].classList.add('nav-full-row');
+
+  var printHouse = !isLog && S.view === 'house' ? toolbar.querySelector('[data-act="printHouse"]') : null;
+  if (printHouse) printHouse.classList.add('primary');
+}
+
+// ------------------------------------------------------------ on-screen A4 sheets
+var sheetObserver = window.ResizeObserver ? new ResizeObserver(function () { fitSheets(); }) : null;
+var fittingSheets = false;
+
+function prepareSheets() {
+  if (sheetObserver) sheetObserver.disconnect();
+  Array.prototype.forEach.call(app.querySelectorAll('section.page'), function (page) {
+    var frame = document.createElement('div');
+    frame.className = 'sheet-frame';
+    page.parentNode.insertBefore(frame, page);
+    frame.appendChild(page);
+    if (page.classList.contains('psych')) {
+      var box = page.querySelector('.status-box');
+      if (box) {
+        box.setAttribute('role', 'button');
+        box.setAttribute('tabindex', '0');
+        box.setAttribute('aria-label', 'עריכת תיאור מצב');
+        box.title = 'לחיצה לעריכת תיאור המצב';
+      }
+    }
+    if (sheetObserver) sheetObserver.observe(page);
+  });
+  fitSheets();
+}
+
+function fitSheets() {
+  if (fittingSheets) return;
+  fittingSheets = true;
+  try {
+    var available = document.documentElement.clientWidth || window.innerWidth;
+    var mobile = available <= 820;
+    var sheetArea = window.getComputedStyle(app);
+    var safeLeft = parseFloat(sheetArea.paddingLeft) || 0;
+    var safeRight = parseFloat(sheetArea.paddingRight) || 0;
+
+    Array.prototype.forEach.call(app.querySelectorAll('.sheet-frame'), function (frame) {
+      var page = frame.querySelector(':scope > .page');
+      if (!page) return;
+      var mobileEdit = mobile && page.classList.contains('editing');
+      var mobileView = mobile && !page.classList.contains('editing');
+      frame.classList.toggle('mobile-edit', mobileEdit);
+      frame.classList.toggle('mobile-view', mobileView);
+      if (mobileEdit || mobileView) {
+        page.style.removeProperty('transform');
+        frame.style.removeProperty('width');
+        frame.style.removeProperty('height');
+        return;
+      }
+      var side = mobile ? 6 : 16;
+      var scale = Math.min(1, (available - side * 2 - safeLeft - safeRight) / page.offsetWidth);
+      page.style.transform = 'scale(' + scale + ')';
+      frame.style.width = (page.offsetWidth * scale) + 'px';
+      frame.style.height = (page.offsetHeight * scale) + 'px';
+    });
+  } finally {
+    fittingSheets = false;
+  }
+}
+window.addEventListener('resize', fitSheets);
+window.addEventListener('orientationchange', function () { fitSheets(); setTimeout(fitSheets, 250); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitSheets);
+if (document.fonts) {
+  if (document.fonts.ready) document.fonts.ready.then(fitSheets);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', fitSheets);
+}
+app.addEventListener('load', fitSheets, true);
+app.addEventListener('input', function () { fitSheets(); });
+
+// Edit the psychiatrist-form description in a full-size dialog, while the sheet
+// itself shows the description exactly as it will print.
+function openDescriptionEditor(box) {
+  if (document.querySelector('.description-dialog')) return;
+  var page = box.closest('.psych');
+  var source = page.querySelector('textarea[data-psych-desc]');
+  if (!source) return;
+  var id = source.getAttribute('data-psych-desc');
+  var nameEl = page.querySelector('[data-rf="name"]');
+  var overlay = document.createElement('div');
+  overlay.className = 'description-dialog noprint';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'תיאור מצב');
+  overlay.innerHTML = '<div class="description-panel"><label for="description-dialog-text">' + esc((nameEl ? nameEl.textContent + ' - ' : '') + 'תיאור מצב') + '</label>' +
+    '<textarea id="description-dialog-text" class="status-textarea" dir="rtl" rows="6" data-psych-desc="' + esc(id) + '"></textarea>' +
+    '<p class="psych-help">התיאור מודפס בטופס ואינו נשמר בגיליון.</p>' +
+    '<button type="button" class="btn primary">סיום</button></div>';
+  document.body.appendChild(overlay);
+  var area = overlay.querySelector('textarea');
+  area.value = psychDescriptions[id] || '';
+  function sync() {
+    source.value = area.value;
+    page.querySelector('.status-text').innerHTML = statusPrintText(area.value);
+    psychDescriptions[id] = area.value;
+    fitSheets();
+  }
+  function close() {
+    sync();
+    overlay.remove();
+    box.focus({ preventScroll: true });
+    fitSheets();
+  }
+  area.addEventListener('input', sync);
+  overlay.querySelector('button').addEventListener('click', close);
+  overlay.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  area.focus();
+}
+app.addEventListener('click', function (e) {
+  var box = e.target.closest('.psych .status-box');
+  if (box) openDescriptionEditor(box);
+});
+app.addEventListener('keydown', function (e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.psych .status-box')) {
+    e.preventDefault();
+    openDescriptionEditor(e.target);
+  }
+});
+
+// ------------------------------------------------------------ add resident
+function addResidentHouseSnapshot(hid) {
+  var h = house(hid);
+  return h ? h.residents.map(function (r) { return String(r.id); }).sort().join('|') : '';
+}
+
+function openAddResident() {
+  if (!S.canEdit || S.view !== 'house' || document.getElementById('add-resident-dialog')) return;
+  var h = house(S.houseId);
+  if (!h) return;
+  var hid = h.id;
+  var snapshot = addResidentHouseSnapshot(hid);
+  var requestId = 'r' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  var duplicateKey = '';
+  var saving = false;
+  var overlay = document.createElement('div');
+  overlay.id = 'add-resident-dialog';
+  overlay.className = 'add-resident-dialog noprint';
+  overlay.innerHTML =
+    '<form class="add-resident-panel" role="dialog" aria-modal="true" aria-labelledby="add-resident-title" novalidate>' +
+    '<h2 id="add-resident-title">הוספת דייר - ' + esc(h.name) + '</h2>' +
+    '<label for="new-res-name">שם (חובה)</label><input id="new-res-name" name="name" type="text" maxlength="200" required autocomplete="off">' +
+    '<label for="new-res-id">ת.ז. (חובה, 9 ספרות)</label><input id="new-res-id" name="idNumber" type="text" inputmode="numeric" maxlength="9" pattern="[0-9]{9}" dir="ltr" required autocomplete="off">' +
+    '<div id="new-res-duplicate" class="add-resident-warning" hidden role="alert"></div>' +
+    '<label for="new-res-birth">ת.לידה</label><input id="new-res-birth" name="birthDate" type="date" value="">' +
+    '<label for="new-res-date">תאריך</label><input id="new-res-date" name="date" type="date" value="">' +
+    '<div id="new-res-error" class="add-resident-error" hidden role="alert"></div>' +
+    '<div class="add-resident-actions"><button type="submit" class="btn primary" id="new-res-save">שמירה והמשך להוספת תרופות</button>' +
+    '<button type="button" class="btn" id="new-res-cancel">ביטול</button></div></form>';
+  document.body.appendChild(overlay);
+  var form = overlay.querySelector('form');
+  var nameEl = overlay.querySelector('#new-res-name');
+  var idEl = overlay.querySelector('#new-res-id');
+  var warning = overlay.querySelector('#new-res-duplicate');
+  var errorEl = overlay.querySelector('#new-res-error');
+  var saveBtn = overlay.querySelector('#new-res-save');
+  var cancelBtn = overlay.querySelector('#new-res-cancel');
+
+  function setBusy(b) {
+    saving = b;
+    Array.prototype.forEach.call(form.querySelectorAll('input,button'), function (el) { el.disabled = b; });
+  }
+  function close() { if (!saving) overlay.remove(); }
+  function showError(message) { errorEl.textContent = message; errorEl.hidden = !message; }
+  function showDuplicates(list) {
+    if (!list.length) { warning.hidden = true; warning.innerHTML = ''; saveBtn.textContent = 'שמירה והמשך להוספת תרופות'; return; }
+    warning.innerHTML = '<strong>אזהרה: תעודת הזהות כבר קיימת במערכת.</strong>' +
+      list.map(function (d) { return '<div>' + esc(d.name) + ' - ' + esc(d.house) + (d.removed ? ' (הוסר)' : '') + '</div>'; }).join('') +
+      '<div>בדקו את מספר הזהות. לחיצה על "הוספה למרות הכפילות" תוסיף דייר נוסף.</div>';
+    warning.hidden = false;
+    saveBtn.textContent = 'הוספה למרות הכפילות';
+  }
+  function showServerDuplicates(res) {
+    showDuplicates(res.duplicates);
+    duplicateKey = res.duplicateKey;
+  }
+  idEl.addEventListener('input', function () {
+    duplicateKey = '';
+    var id = idEl.value.trim();
+    var found = [];
+    if (/^[0-9]{9}$/.test(id)) {
+      houses().forEach(function (hh) {
+        hh.residents.forEach(function (r) {
+          var existing = String(r.idNumber || '').trim();
+          if (existing === id || existing.replace(/[^0-9]/g, '') === id)
+            found.push({ id: r.id, name: r.name, house: hh.name, removed: r.removed });
+        });
+      });
+    }
+    showDuplicates(found);
+    if (found.length) duplicateKey = found.map(function (d) { return d.id; }).sort().join('|');
+  });
+
+  function formatDate(input, shortYear) {
+    var v = input.value;
+    if (!v) return '';
+    var p = v.split('-');
+    return p[2] + '/' + p[1] + '/' + (shortYear ? p[0].slice(-2) : p[0]);
+  }
+  cancelBtn.addEventListener('click', close);
+  overlay.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (saving) return;
+    showError('');
+    var name = nameEl.value.trim(), id = idEl.value.trim();
+    if (!name) { showError('יש להזין שם דייר.'); nameEl.focus(); return; }
+    if (!/^[0-9]{9}$/.test(id)) { showError('ת.ז. חייבת להכיל 9 ספרות.'); idEl.focus(); return; }
+    var birth = overlay.querySelector('#new-res-birth'), date = overlay.querySelector('#new-res-date');
+    if (!birth.validity.valid || !date.validity.valid ||
+        (birth.value && !/^\d{4}-\d{2}-\d{2}$/.test(birth.value)) ||
+        (date.value && !/^\d{4}-\d{2}-\d{2}$/.test(date.value))) {
+      showError('התאריך שהוזן אינו תקין.'); return;
+    }
+    var payload = {
+      houseId: hid, name: name, idNumber: id,
+      birthDate: formatDate(birth, false), date: formatDate(date, true),
+      requestId: requestId, houseSnapshot: snapshot, duplicateKey: duplicateKey
+    };
+    setBusy(true);
+    call('apiAddResident', payload).then(function (res) {
+      setBusy(false);
+      if (!res.ok) {
+        if (res.error === 'denied') { overlay.remove(); denied(); return; }
+        if (res.error === 'duplicate') {
+          showServerDuplicates(res);
+          showError('הדייר עדיין לא נוסף. יש לבדוק את אזהרת הכפילות.');
+          return;
+        }
+        if (res.error === 'conflict' && res.houses) {
+          S.data.houses = res.houses;
+          snapshot = addResidentHouseSnapshot(hid);
+          showError(res.message);
+          return;
+        }
+        showError(res.error === 'busy' ? 'מישהו אחר שומר כרגע. נסו שוב בעוד רגע.' :
+          'השמירה נכשלה: ' + (res.message || res.error));
+        return;
+      }
+      S.data.houses = res.houses;
+      S.data.loadedAt = res.loadedAt || S.data.loadedAt;
+      overlay.remove();
+      S.houseId = res.houseId;
+      S.residentId = res.residentId;
+      S.view = 'resident';
+      startEdit();
+      toast('הדייר נוסף');
+    }).catch(function (e) {
+      setBusy(false);
+      showError('השמירה נכשלה: ' + String(e && e.message || e));
+    });
+  });
+  nameEl.focus();
+}
+
+// ------------------------------------------------------------ editing
+function startEdit() {
+  var r = resident(S.houseId, S.residentId);
+  S.draft = clone(r);
+  S.baseVersion = r.version;
+  S.editing = true; S.dirty = false; S.showRemoved = false;
+  render();
+}
+function findMed(k) { return S.draft.medications.filter(function (m) { return (m.id || m.tmp) === k; })[0]; }
+function findNote(k) { return allNotes(S.draft).filter(function (n) { return (n.id || n.tmp) === k; })[0]; }
+function markDirty() { S.dirty = true; var b = document.querySelector('[data-act="save"]'); if (b) b.disabled = false; var s = document.querySelector('.status'); if (s) { s.textContent = 'יש שינויים שלא נשמרו'; s.className = 'status dirty'; } }
+var tmpSeq = 0;
+
+app.addEventListener('input', function (e) {
+  if (!S.editing) return;
+  var t = e.target;
+  if (t.hasAttribute('contenteditable')) {
+    var txt = t.innerText.replace(/\n$/, '');
+    if (t.dataset.rf) S.draft[t.dataset.rf] = txt;
+    else if (t.dataset.mid) { var m = findMed(t.dataset.mid); if (m) m[t.dataset.mf] = txt; }
+    else if (t.dataset.nid) { var n = findNote(t.dataset.nid); if (n) n.text = txt; }
+    markDirty();
+  }
+});
+// paste as plain text only
+app.addEventListener('paste', function (e) {
+  var t = e.target;
+  if (t.hasAttribute && t.hasAttribute('contenteditable')) {
+    e.preventDefault();
+    var text = (e.clipboardData || window.clipboardData).getData('text/plain');
+    document.execCommand('insertText', false, text);
+  }
+});
+
+function syncPsychForm() {
+  var d = document.getElementById('psychDate'), p = document.getElementById('psychPrefix');
+  if (d) S.psych.date = d.value;
+  var tm = document.getElementById('psychTime');
+  if (tm) S.psych.time = tm.value;
+  if (p) S.psych.prefix = p.value;
+  S.psych.ids = Array.prototype.map.call(document.querySelectorAll('.psychRes:checked'), function (c) { return c.value; });
+}
+
+app.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-act]');
+  if (!b) return;
+  var act = b.dataset.act, k = b.dataset.k;
+  if (S.editing && b.tagName === 'INPUT' && b.type === 'checkbox' && act !== 'toggleRemoved') return;
+  switch (act) {
+    case 'home': if (leaveOk()) { S.view = 'home'; render(); } break;
+    case 'house': if (leaveOk()) { S.houseId = k; S.view = 'house'; render(); } break;
+    case 'resident': S.residentId = k; S.view = 'resident'; render(); break;
+    case 'reload': if (leaveOk()) reload(true); break;
+    case 'edit': startEdit(); break;
+    case 'cancelEdit': if (!S.dirty || confirm('לבטל את השינויים שלא נשמרו?')) { S.editing = false; S.draft = null; S.dirty = false; render(); } break;
+    case 'save': save(); break;
+    case 'addMed': {
+      var meds = S.draft.medications;
+      var last = meds.filter(function (m) { return !m.removed; }).slice(-1)[0];
+      meds.push({ id: null, tmp: 't' + (++tmpSeq), order: maxOrder(meds) + 1, partOfDay: last ? last.partOfDay : '', time: last ? last.time : '', drug: '', dose: '', removed: false });
+      S.dirty = true; render(); break;
+    }
+    case 'addSos': case 'addNote': {
+      var all = allNotes(S.draft);
+      var item = { id: null, tmp: 't' + (++tmpSeq), order: maxOrder(all) + 1, kind: act === 'addSos' ? 'sos' : 'note', text: '', removed: false };
+      if (item.kind === 'sos') S.draft.sos.push(item); else S.draft.notes.push(item);
+      S.dirty = true; render(); break;
+    }
+    case 'removeMed': findMed(k).removed = true; S.dirty = true; render(); break;
+    case 'restoreMed': findMed(k).removed = false; S.dirty = true; render(); break;
+    case 'removeNote': findNote(k).removed = true; S.dirty = true; render(); break;
+    case 'restoreNote': findNote(k).removed = false; S.dirty = true; render(); break;
+    case 'toggleKind': { var n = findNote(k); n.kind = n.kind === 'sos' ? 'note' : 'sos'; S.dirty = true; render(); break; }
+    case 'toggleRemoved': S.showRemoved = b.checked; render(); break;
+    case 'printResident': printDirect({ kind: 'resident', houseId: S.houseId, residentId: S.residentId }); break;
+    case 'printHouse':
+      var coverInput = document.getElementById('houseCover');
+      printDirect({ kind: 'house', houseId: S.houseId, cover: !!(coverInput && coverInput.checked) }); break;
+    case 'psychSetup': S.psych = S.psych && S.psych.houseId === S.houseId ? S.psych : { houseId: S.houseId, date: '', time: '', prefix: 'ביקור פסיכיאטר', ids: [] }; S.view = 'psychSetup'; render(); break;
+    case 'psychAll': syncPsychForm(); S.psych.ids = house(S.houseId).residents.filter(function (r) { return !r.removed; }).map(function (r) { return r.id; }); render(); break;
+    case 'psychNone': syncPsychForm(); S.psych.ids = []; render(); break;
+    case 'psychMake':
+      syncPsychForm();
+      if (!S.psych.ids.length) { toast('לא נבחרו דיירים', true); break; }
+      printDirect({ kind: 'psych', houseId: S.houseId, ids: S.psych.ids.slice() }); break;
+    case 'addResident': openAddResident(); break;
+    case 'log':
+      if (!leaveOk()) break;
+      call('apiLog', 300).then(function (res) { if (!res.ok) return denied(); app.innerHTML = renderLog(res.rows); decorateNavigation(true); }).catch(fail);
+      break;
+  }
+});
+app.addEventListener('change', function (e) {
+  if (e.target.dataset && e.target.dataset.act === 'toggleRemoved') { S.showRemoved = e.target.checked; render(); }
+  if (e.target.id === 'houseCover') { houseCovers[S.houseId] = e.target.checked; }
+});
+
+function maxOrder(list) { return list.reduce(function (a, x) { return Math.max(a, Number(x.order) || 0); }, 0); }
+function leaveOk() {
+  if (S.editing && S.dirty && !confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?')) return false;
+  S.editing = false; S.draft = null; S.dirty = false;
+  return true;
+}
+window.addEventListener('beforeunload', function (e) { if (S.editing && S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+function save() {
+  var d = S.draft;
+  var reasonEl = document.getElementById('reason');
+  var payload = {
+    residentId: d.id, baseVersion: S.baseVersion,
+    resident: { date: d.date, name: d.name, birthDate: d.birthDate, idNumber: d.idNumber },
+    meds: d.medications.map(function (m) { return { id: m.id, order: m.order, partOfDay: m.partOfDay, time: m.time, drug: m.drug, dose: m.dose, removed: !!m.removed }; }),
+    notes: allNotes(d).map(function (n) { return { id: n.id, order: n.order, kind: n.kind, text: n.text, removed: !!n.removed }; }),
+    reason: reasonEl ? reasonEl.value : ''
+  };
+  var btn = document.querySelector('[data-act="save"]'); if (btn) btn.disabled = true;
+  call('apiSave', payload).then(function (res) {
+    if (!res.ok && res.error === 'conflict') {
+      S.data.houses = res.houses;
+      alert('מישהו אחר שמר שינוי אצל הדייר הזה בזמן שערכת. השינויים שלך לא נשמרו, כדי לא לדרוס את השינוי שלו.\nהעמוד יציג עכשיו את הגרסה העדכנית. אפשר לערוך שוב.');
+      S.editing = false; S.draft = null; S.dirty = false; render();
+      return;
+    }
+    if (!res.ok && res.error === 'denied') return denied();
+    if (!res.ok && res.error === 'busy') { toast('מישהו אחר שומר כרגע. נסו שוב בעוד רגע.', true); if (btn) btn.disabled = false; return; }
+    if (!res.ok) { toast('השמירה נכשלה: ' + (res.message || res.error), true); if (btn) btn.disabled = false; return; }
+    S.data.houses = res.houses;
+    S.editing = false; S.draft = null; S.dirty = false;
+    toast(res.changed ? 'נשמר (' + res.changed + ' שינויים נרשמו ביומן)' : 'לא היו שינויים לשמירה');
+    render();
+  }).catch(fail);
+}
+
+function denied() {
+  S.data = null;
+  app.innerHTML = '<div class="msg denied">אין לחשבון הזה הרשאה לקרדקס התרופות.<br>אם צריך גישה, יש לפנות למשה אלמליח.</div>';
+}
+function fail(e) { toast('שגיאה: ' + (e && e.message || e), true); }
+
+function reload(manual) {
+  return call('apiRefresh').then(function (res) {
+    if (!res.ok) return denied();
+    S.data.houses = res.houses; S.data.loadedAt = res.loadedAt; S.canEdit = res.canEdit;
+    if (manual) toast('רוענן');
+    if (!(S.editing && S.dirty) && !S.editing) render();
+  }).catch(function (e) { if (manual) fail(e); });
+}
+
+// auto refresh every 45 seconds, only when not editing
+setInterval(function () { if (S.data && !S.editing && !document.getElementById('add-resident-dialog') && S.view !== 'print' && S.view !== 'psychSetup') reload(false); }, 45000);
+
+call('apiBootstrap').then(function (res) {
+  if (!res.ok) return denied();
+  S.data = res; S.email = res.email || ''; S.canEdit = res.canEdit !== false;
+  // optional deep link for local screenshots only
+  if (window.LOCAL_START) window.LOCAL_START(S, render);
+  render();
+}).catch(function (e) { app.innerHTML = '<div class="msg denied">שגיאה בטעינה: ' + esc(e && e.message || e) + '</div>'; });
+
+window.__S = S;
+})();
+
+</script>

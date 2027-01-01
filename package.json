@@ -1,0 +1,22 @@
+{
+  "name": "ofek-meds",
+  "private": true,
+  "version": "14.0.0",
+  "description": "Ofek medication chart (kardex): PWA frontend and PostgreSQL backend",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node scripts/run-tests.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js",
+    "test:e2e": "node --test tests/e2e/*.test.js",
+    "migrate:sheets": "node scripts/migrate-sheets-to-pg.js",
+    "db:migrate": "node scripts/apply-migrations.js",
+    "sample:generate": "node scripts/generate-sample-data.js",
+    "start:api": "node cloud-run/server.js"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}

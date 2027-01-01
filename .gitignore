@@ -1,2 +1,7 @@
 client_id.txt
 api_url.txt
+node_modules/
+.env
+.env.*
+backend/.clasp.json
+*.log

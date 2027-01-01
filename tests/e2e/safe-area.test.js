@@ -184,7 +184,7 @@ describe('visual safe-area profiles', { concurrency: 3 }, () => {
         const label = profile.id + ' ' + state.screen + ' ' + state.phase;
         if (profile.top > 0) {
           assert.equal(state.safeTop, profile.top + 'px', label + ': top inset');
-          assert.match(state.statusBg, /rgb\(11,\s*90,\s*74\)/, label + ': status bar is solid header green, got ' + state.statusBg);
+          assert.match(state.statusBg, /rgb\(74,\s*90,\s*60\)/, label + ': status bar is solid olive, got ' + state.statusBg);
           assert.equal(state.statusImage, 'none', label + ': status bar has no gradient');
         }
         assert.ok(state.title, label + ': title missing');

@@ -184,7 +184,7 @@ describe('visual safe-area profiles', { concurrency: 3 }, () => {
         const label = profile.id + ' ' + state.screen + ' ' + state.phase;
         if (profile.top > 0) {
           assert.equal(state.safeTop, profile.top + 'px', label + ': top inset');
-          assert.match(state.statusBg, /rgb\(11,\s*90,\s*74\)/, label + ': status bar is solid header green, got ' + state.statusBg);
+          assert.match(state.statusBg, /rgb\(74,\s*90,\s*60\)/, label + ': status bar is solid olive, got ' + state.statusBg);
           assert.equal(state.statusImage, 'none', label + ': status bar has no gradient');
         }
         assert.ok(state.title, label + ': title missing');
@@ -248,6 +248,11 @@ describe('visual safe-area profiles', { concurrency: 3 }, () => {
 
       await page.click('.ritem');
       await page.waitForSelector('.sheet-banner .nav-banner-title', { state: 'visible' });
+      const rowColors = await page.$$eval('table.meds td', (cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor));
+      assert.ok(rowColors.length >= 2, profile.id + ': meds rows missing');
+      rowColors.forEach((color) => {
+        assert.doesNotMatch(color, /rgb\(232,\s*244,\s*241\)|rgb\(230,\s*238,\s*246\)/, profile.id + ': old meds stripe ' + color);
+      });
       await check('resident');
 
       await page.click('[data-act="showRx"]');

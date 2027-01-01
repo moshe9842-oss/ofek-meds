@@ -2,7 +2,7 @@
  * Security rule: cache ONLY static UI shell assets.
  * NEVER cache POST requests, Apps Script responses, Google auth requests, or resident data.
  */
-const SHELL_CACHE = 'ofek-meds-shell-v17';
+const SHELL_CACHE = 'ofek-meds-shell-v19';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -10,13 +10,21 @@ const SHELL_FILES = [
   './app.js',
   './config.js',
   './manifest.webmanifest',
-  './styles.css?v=17',
+  './design/ofek-theme.css',
+  './design/ofek-theme.css?v=19',
+  './styles.css?v=19',
   './ui.css',
-  './ui.css?v=17',
+  './ui.css?v=19',
   './safe-area.js',
-  './safe-area.js?v=17',
+  './safe-area.js?v=19',
   './pdf.js?v=13',
-  './app.js?v=17',
+  './app.js?v=19',
+  './fonts/assistant-hebrew.woff2',
+  './fonts/assistant-latin.woff2',
+  './fonts/assistant-latin-ext.woff2',
+  './fonts/frank-ruhl-libre-hebrew.woff2',
+  './fonts/frank-ruhl-libre-latin.woff2',
+  './fonts/frank-ruhl-libre-latin-ext.woff2',
   './pdf.js',
   './fonts/david-libre-hebrew-400-normal.woff2',
   './fonts/david-libre-hebrew-500-normal.woff2',

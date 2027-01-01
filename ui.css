@@ -1,16 +1,16 @@
 /* On-screen design system. This stylesheet is never used for print or PDF export. */
 @media screen {
 html body {
- --ui-teal:#0B5A4A; --ui-teal-deep:#073F35; --ui-teal-soft:#EDF5F1;
- --ui-gold:#D9A441; --ui-gold-soft:#FCF5E5; --ui-bg:#F8F5ED;
- --ui-surface:#FFFFFF; --ui-ink:#1D302A; --ui-muted:#5D6C65;
- --ui-line:#E5E2D7; --ui-border:#D8E3DC; --ui-radius:16px;
- --ui-space:8px; --ui-shadow:0 1px 2px rgba(25,48,39,.05),0 8px 24px -8px rgba(25,48,39,.14),0 2px 6px rgba(25,48,39,.04);
- --ui-shadow-hover:0 2px 4px rgba(25,48,39,.06),0 14px 32px -10px rgba(25,48,39,.22);
- --ui-font:'David Libre','David',serif;
- background:var(--ui-bg); color:var(--ui-ink);
+ --ui-teal:var(--ofek-primary); --ui-teal-deep:var(--ofek-primary-hover); --ui-teal-soft:var(--ofek-primary-soft);
+ --ui-gold:var(--ofek-accent); --ui-gold-soft:var(--ofek-warn-bg); --ui-bg:var(--ofek-bg);
+ --ui-surface:var(--ofek-surface); --ui-ink:var(--ofek-ink); --ui-muted:var(--ofek-muted);
+ --ui-line:var(--ofek-line); --ui-border:var(--ofek-line); --ui-radius:var(--ofek-radius);
+ --ui-space:8px; --ui-shadow:var(--ofek-shadow);
+ --ui-shadow-hover:var(--ofek-shadow-hover);
+ --ui-font:var(--ofek-font-body);
+ background:var(--ui-bg); color:var(--ui-ink); font-family:var(--ui-font);
 }
-html{background:#F8F5ED}
+html{background:var(--ofek-bg, #EFE6D8)}
 html body #app{min-height:100vh;background:var(--ui-bg);padding-bottom:32px;direction:rtl}
 
 /* Headers */
@@ -169,7 +169,7 @@ html body #app .sheet-frame .page table.meds{border-collapse:separate;border-spa
 html body #app .sheet-frame .page table.meds th{background:var(--ui-teal);color:#fff;border:0;border-bottom:2px solid var(--ui-gold);font-weight:700}
 html body #app .sheet-frame .page table.meds td{background-image:linear-gradient(rgba(255,255,255,.38),rgba(255,255,255,.38));border:0;border-bottom:1px solid #E7EAE3;line-height:1.4}
 html body #app .sheet-frame .page table.meds tbody tr:last-child td{border-bottom:0}
-html body #app .sheet-frame .page table.meds td.part{color:#294D40}
+html body #app .sheet-frame .page table.meds td.part{color:var(--ofek-primary, #4A5A3C)}
 html body #app .sheet-frame .page table.meds [data-mf="drug"]{font-weight:500;color:var(--ui-ink)}
 html body #app .sheet-frame .page table.meds :is([data-mf="time"],[data-mf="dose"]){font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 html body #app .sheet-frame .page > .notes,html body #app .sheet-frame .page .status-box{border-radius:12px;border:1px solid #EBDDBB;background:#FFF9EA;padding:16px}
@@ -485,7 +485,7 @@ html body #app .sheet-frame .page.editing .notes .ln > span[data-nid][data-empty
 
 /* Shared status-bar and header safe area for every screen. */
 :root{
- --ofek-header-green:#0B5A4A;
+ --ofek-header-green:var(--ofek-primary, #4A5A3C);
  --ofek-safe-top:constant(safe-area-inset-top);
  --ofek-safe-top:env(safe-area-inset-top,0px);
  --ofek-safe-right:constant(safe-area-inset-right);
@@ -566,3 +566,162 @@ html body .scan-overlay{
  background:var(--ofek-header-green)!important;
  background-image:none!important;
 }
+
+/* Olive & Terracotta screen theme. Print keeps the paper stylesheet. */
+@media screen {
+html, html body { background: var(--ofek-bg); color: var(--ofek-ink); font-family: var(--ofek-font-body); }
+html body #app { background: var(--ofek-bg); }
+html body #app .nav-banner,
+html body #app.ui-color > .nav-banner,
+html body #app > .sheet-banner,
+html body #app .ui-loading-head {
+  border-bottom: 2px solid var(--ofek-accent) !important;
+  box-shadow: none;
+}
+html body #app .nav-banner-title,
+html body #app .ui-loading-head .nav-banner-title,
+html body #app h1, html body #app h2,
+html body #app.ui-color .fw,
+html body #app.ui-color .house-card .nm,
+html body .auth-card h2,
+html body #app .sheet-frame .page .details .n {
+  font-family: var(--ofek-font-display);
+  font-weight: 500;
+}
+html body #app .nav-banner-sub { color: var(--ofek-header-sub); }
+html body #app .nav-logo { background: #fff; border-radius: 14px; box-shadow: var(--ofek-shadow); }
+html body .btn, html body #app .btn {
+  font-family: var(--ofek-font-body);
+  border-color: var(--ofek-line);
+  color: var(--ofek-primary);
+  border-radius: 14px;
+  box-shadow: none;
+}
+html body #app .btn:not(.primary):not(.warn):not(:disabled),
+html body #app.ui-color .btn:not(.primary):not(.warn):not(:disabled) {
+  background: #fff !important;
+  border-color: var(--ofek-line) !important;
+  color: var(--ofek-primary) !important;
+}
+html body #app .btn.primary:not(:disabled),
+html body #app.ui-color .btn.primary:not(:disabled),
+html body .btn.primary {
+  background: var(--ofek-accent-strong) !important;
+  background-image: none !important;
+  border-color: var(--ofek-accent-strong) !important;
+  color: var(--ofek-on-accent) !important;
+}
+html body #app .btn.primary:not(:disabled):hover,
+html body .btn.primary:hover:not(:disabled) {
+  background: var(--ofek-accent-hover) !important;
+  border-color: var(--ofek-accent-hover) !important;
+}
+html body #app .btn:not(.primary):not(.warn):not(:disabled):hover {
+  background: var(--ofek-primary-soft) !important;
+  border-color: var(--ofek-primary) !important;
+}
+html body .btn.warn { color: var(--ofek-danger); border-color: var(--ofek-danger-line); background: #fff; }
+html body :is(button,a,input,select,textarea,[tabindex]):focus-visible {
+  outline-color: var(--ofek-accent) !important;
+}
+html body #app.ui-color .fw { color: var(--ofek-primary); }
+html body #app.ui-color .fw::before { background: var(--ofek-accent); width: 2px; }
+html body #app.ui-color .house-card,
+html body #app.ui-color .ritem,
+html body #app .stock-item,
+html body #app .rx-item,
+html body #app .sheet-frame,
+html body .auth-card,
+html body :is(.add-resident-panel,.signed-panel,.pdf-dialog-panel,.description-panel),
+html body :is(.panel.psych-setup,#app .signed-forms) {
+  border-color: var(--ofek-line);
+  border-radius: var(--ofek-radius);
+  box-shadow: var(--ofek-shadow);
+  background: var(--ofek-surface);
+}
+html body #app.ui-color .house-card { --house-accent: var(--ofek-accent); border-width: 1px; }
+html body #app.ui-color .house-card:nth-child(2) { --house-accent: var(--ofek-primary); }
+html body #app.ui-color .house-card::before { height: 2px; }
+html body #app.ui-color .ritem .num { background: var(--ofek-primary-soft); color: var(--ofek-primary); }
+html body #app .resident-tabs { background: #E7DFD2; border-color: var(--ofek-line); border-radius: 16px; }
+html body #app .resident-tabs .btn:not(.primary):not(:disabled) { color: var(--ofek-muted) !important; }
+html body #app .resident-tabs .btn.primary:not(:disabled) {
+  background: var(--ofek-accent-strong) !important;
+  border-color: var(--ofek-accent-strong) !important;
+  color: #fff !important;
+}
+html body #app .sheet-frame .page .details {
+  background: #FBF7F1;
+  border-color: var(--ofek-line);
+}
+html body #app .sheet-frame .page .details .n,
+html body #app .stock-screen h1,
+html body #app .stock-title h2,
+html body #app .rx-screen h1,
+html body #app .rx-title h2,
+html body .auth-card h2,
+html body :is(.add-resident-panel h2,.signed-head h2) { color: var(--ofek-primary); }
+html body #app .sheet-frame .page table.meds th {
+  background: var(--ofek-primary);
+  border-bottom: 2px solid var(--ofek-accent);
+  color: #fff;
+}
+html body #app .sheet-frame .page table.meds td { border-bottom-color: var(--ofek-line); }
+html body #app .sheet-frame .page > .rx-box,
+html body #app .sheet-frame .page > .notes {
+  background: var(--ofek-warn-bg);
+  border-color: var(--ofek-warn-line);
+  color: var(--ofek-ink);
+}
+html body #app .sheet-frame .page .status-box { background: var(--ofek-primary-soft); border-color: var(--ofek-line); }
+html body #app .care-panel h2 { color: var(--ofek-warn); }
+html body #app .care-panel-red h2,
+html body #app .care-red.care-badge,
+html body #app .care-panel li.care-red,
+html body #app .stock-item.stock-low,
+html body #app .stock-low .stock-title h2,
+html body #app .rx-item.rx-urgent .rx-title h2 { color: var(--ofek-danger); }
+html body #app .care-red.care-badge,
+html body #app .care-panel li.care-red { background: var(--ofek-danger-bg); }
+html body #app .care-orange.care-badge,
+html body #app .care-panel li.care-orange { background: var(--ofek-warn-bg); color: var(--ofek-warn); }
+html body #app .stock-item.stock-low { background: #FFFCFB; border-color: var(--ofek-danger-line); border-right-color: var(--ofek-danger); }
+html body #app .rx-item.rx-urgent { background: #FFFCFB; border-color: var(--ofek-danger-line); border-right-color: var(--ofek-danger); }
+html body #app .rx-item.rx-soon { background: #FFFCF8; border-color: var(--ofek-warn-line); border-right-color: var(--ofek-accent); }
+html body #app .rx-item.rx-ok { border-right-color: var(--ofek-primary); }
+html body #app.ui-color .logtable th { background: var(--ofek-primary); color: #fff; border-color: var(--ofek-primary-hover); }
+html body #app.ui-color .logtable td { border-color: var(--ofek-line); color: var(--ofek-ink); }
+html body .auth-card { border-top: 2px solid var(--ofek-accent); }
+html body :is(.add-resident-panel,.signed-panel,.pdf-dialog-panel,.description-panel) { border-top: 2px solid var(--ofek-accent); }
+html body .toast { background: var(--ofek-primary-hover); }
+html body .toast.err { background: var(--ofek-danger); }
+html body .ui-skeleton,
+html body .ui-inline-loading::after {
+  background: linear-gradient(90deg, #E7DFD2 25%, #F7F1E8 50%, #E7DFD2 75%);
+  background-size: 200% 100%;
+}
+html body #app > .bar { background: #fff !important; border-bottom: 1px solid var(--ofek-line); }
+html body #app .bar>b { color: var(--ofek-primary); font-family: var(--ofek-font-display); }
+html body .ui-icon svg { stroke-width: 1.5; }
+html body #app .wrap { margin-top: 28px; margin-bottom: 28px; }
+html body #app .sheet-frame .page table.meds { border-color: var(--ofek-line); }
+html body #app .rx-kupah-bar {
+  background: #F4EFE6;
+  border-color: var(--ofek-line);
+  color: var(--ofek-ink);
+}
+html body #app .rx-kupah-bar.rx-kupah-maccabi { background: var(--ofek-warn-bg); border-color: var(--ofek-warn-line); }
+html body #app .rx-preview { background: #F7F1E8; color: var(--ofek-primary); }
+html body #app .rx-controls input, html body #app .rx-controls select { border-color: var(--ofek-line); }
+html body #app .care-panel-rx { border-color: var(--ofek-accent); background: var(--ofek-warn-bg); }
+html body #app .care-panel-rx h2 { color: var(--ofek-warn); }
+html body #app.ui-color .psych-when,
+html body #app .psych-desc,
+html body #app .psych-when-preview { background: #F4EFE6; border-color: var(--ofek-line); color: var(--ofek-primary); }
+html body #app.ui-color .panel.psych-setup .checks label { background: #F7F1E8; border-color: var(--ofek-line); }
+html body #app.ui-color .panel.psych-setup .checks label:has(input:checked) { background: var(--ofek-primary-soft); border-color: var(--ofek-primary); }
+html body #app.ui-color .logtable tbody tr:nth-child(even) { background: #F7F1E8; }
+html body #app.ui-color .ritem:nth-child(even) { background: #fff; }
+html body .scan-quad polygon { fill: rgba(192, 106, 69, 0.18); stroke: var(--ofek-accent); }
+}
+

@@ -1,2 +1,9 @@
 client_id.txt
 api_url.txt
+node_modules/
+.env
+.env.*
+backend/.clasp.json
+*.log
+ofek-prod-cutover/
+*.sheet-dump.json

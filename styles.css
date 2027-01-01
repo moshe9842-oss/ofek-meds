@@ -229,7 +229,7 @@ td.tools,th.tools{border:none!important;background:transparent!important;padding
 .logtable{width:100%;border-collapse:collapse;font-size:14px;background:#fff}
 .logtable th,.logtable td{border:1px solid var(--border);padding:3px 5px;text-align:right;white-space:pre-line;vertical-align:top}
 .logtable th{background:var(--teal);color:#fff}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#233;color:#fff;padding:10px 18px;border-radius:8px;font-size:17px;z-index:20;max-width:90%}
+.toast{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#233;color:#fff;padding:10px 18px;border-radius:8px;font-size:17px;z-index:20;max-width:90%}
 .toast.err{background:#8a1c1c}
 
 @media (max-width:820px){

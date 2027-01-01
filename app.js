@@ -2201,10 +2201,14 @@ function sessionEnded(res) {
   return !!(res && !res.ok && (res.reason === 'expired' || res.reason === 'revoked' || res.reason === 'no_access' ||
     res.reason === 'bad_signature' || res.reason === 'malformed_session'));
 }
+function screenHeaderHtml() {
+  return '<div class="nav-banner noprint"><div class="nav-banner-inner"><div class="nav-logo"><img alt="" src="' + logo('ofek') + '"></div>' +
+    '<div><div class="nav-banner-title">קרדקס תרופות</div><div class="nav-banner-sub">אופק בכפר</div></div></div></div>';
+}
 function denied(email) {
   S.data = null;
   if (LOCAL) {
-    app.innerHTML = '<div class="msg denied">אין לחשבון הזה הרשאה לקרדקס התרופות.<br>אם צריך גישה, יש לפנות למשה אלמליח.</div>';
+    app.innerHTML = screenHeaderHtml() + '<div class="msg denied">אין לחשבון הזה הרשאה לקרדקס התרופות.<br>אם צריך גישה, יש לפנות למשה אלמליח.</div>';
     return;
   }
   clearToken();
@@ -2246,7 +2250,7 @@ function bootstrapApp() {
     render();
   }).catch(function (e) {
     if (LOCAL) {
-      app.innerHTML = '<div class="msg denied">שגיאה בטעינה: ' + esc(e && e.message || e) + '</div>';
+      app.innerHTML = screenHeaderHtml() + '<div class="msg denied">שגיאה בטעינה: ' + esc(e && e.message || e) + '</div>';
     } else {
       renderSignIn('שגיאה בטעינת הנתונים: ' + (e && e.message || e));
     }
@@ -3135,7 +3139,7 @@ function decorateUiIcons(root) {
   });
 }
 function loadingUiHtml() {
-  return '<div class="ui-loading" role="status" aria-live="polite"><div class="ui-loading-head"></div><div class="ui-loading-body">' +
+  return '<div class="ui-loading" role="status" aria-live="polite"><div class="ui-loading-head"><div class="nav-banner-title">קרדקס תרופות</div></div><div class="ui-loading-body">' +
     '<div class="msg">טוען…</div><div class="ui-skeleton" aria-hidden="true"></div>' +
     '<div class="ui-skeleton" aria-hidden="true"></div><div class="ui-skeleton" aria-hidden="true"></div></div></div>';
 }

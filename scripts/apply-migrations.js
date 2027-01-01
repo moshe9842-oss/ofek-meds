@@ -21,6 +21,16 @@ async function main() {
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
+    const who = await client.query('SELECT current_user AS u, current_database() AS d');
+    console.log('migrating as', who.rows[0].u, 'on', who.rows[0].d);
+    if (process.env.REQUIRE_CLOUDSQL_SUPERUSER === '1') {
+      const role = await client.query(
+        "SELECT pg_has_role(current_user, 'cloudsqlsuperuser', 'member') AS ok"
+      );
+      if (!role.rows[0].ok) {
+        throw new Error('Migrating IAM user is not a member of cloudsqlsuperuser. Assign it with gcloud sql users assign-roles.');
+      }
+    }
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       id TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()

@@ -1,11 +1,11 @@
--- Force RLS even for the table owner, except BYPASSRLS roles used only for migrations.
-ALTER TABLE houses FORCE ROW LEVEL SECURITY;
-ALTER TABLE residents FORCE ROW LEVEL SECURITY;
-ALTER TABLE medications FORCE ROW LEVEL SECURITY;
-ALTER TABLE notes FORCE ROW LEVEL SECURITY;
-ALTER TABLE stock FORCE ROW LEVEL SECURITY;
-ALTER TABLE prescriptions FORCE ROW LEVEL SECURITY;
-ALTER TABLE signed_forms FORCE ROW LEVEL SECURITY;
-ALTER TABLE permissions FORCE ROW LEVEL SECURITY;
-ALTER TABLE change_log FORCE ROW LEVEL SECURITY;
-ALTER TABLE access_log FORCE ROW LEVEL SECURITY;
+-- Cloud SQL customers are not SUPERUSER. FORCE ROW LEVEL SECURITY would apply
+-- RLS to the table owner (the migrating IAM user) and block schema seed/admin.
+-- ENABLE ROW LEVEL SECURITY in 001_schema.sql is enough: the app IAM user is
+-- not the table owner, so RLS still applies to Cloud Run.
+--
+-- If a previous local run already forced RLS, leave it. Local test admin is SUPERUSER.
+DO $$
+BEGIN
+  RAISE NOTICE 'Skipping FORCE ROW LEVEL SECURITY; ENABLE RLS from 001_schema.sql remains in effect.';
+END
+$$;

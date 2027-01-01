@@ -8,9 +8,19 @@ The Cloud Shell operator pastes commands. Secret values are generated into Secre
 
 Sign in to [Google Cloud Shell](https://shell.cloud.google.com) as `moshe@ofek.care`, project `ofek-meds`. Paste:
 
+First run, or a re-run after a partial failure:
+
 ```bash
+# if the repo is not cloned yet:
 git clone -b cursor/cloudsql-postgres-backend-22fd https://github.com/moshe9842-oss/ofek-meds.git
 cd ofek-meds
+
+# if the repo is already cloned from the failed run:
+cd ~/ofek-meds
+git fetch origin cursor/cloudsql-postgres-backend-22fd
+git checkout cursor/cloudsql-postgres-backend-22fd
+git pull origin cursor/cloudsql-postgres-backend-22fd
+
 bash scripts/deploy-test-cloudshell.sh
 ```
 

@@ -83,8 +83,14 @@ ensure_sql_user() {
 }
 ensure_sql_user "$OWNER_EMAIL" "cloud_iam_user"
 ensure_sql_user "$RUNTIME_DB_USER" "cloud_iam_service_account"
+# IAM users get no database roles by default. cloudsqlsuperuser is not SUPERUSER,
+# but it is required for the owner to migrate and grant. Assign it every run.
+echo "==> Assign cloudsqlsuperuser to owner IAM user ${OWNER_EMAIL}"
 gcloud sql users assign-roles "$OWNER_EMAIL" --instance="$INSTANCE" --project="$PROJECT_ID" \
-  --type=cloud_iam_user --database-roles=cloudsqlsuperuser >/dev/null 2>&1 || true
+  --type=cloud_iam_user --database-roles=cloudsqlsuperuser
+# App IAM user must stay least-privilege. Strip cloudsqlsuperuser if Cloud SQL added it.
+gcloud sql users assign-roles "$RUNTIME_DB_USER" --instance="$INSTANCE" --project="$PROJECT_ID" \
+  --type=cloud_iam_service_account --revoke-existing-roles --database-roles="" >/dev/null 2>&1 || true
 
 echo "==> Secret Manager"
 if ! gcloud secrets describe "$SECRET_NAME" --project "$PROJECT_ID" >/dev/null 2>&1; then
@@ -136,7 +142,7 @@ export DATABASE_URL="postgres://${OWNER_DB_USER_ENC}@127.0.0.1:${PROXY_PORT}/${D
 echo "==> npm ci, migrations, grants, synthetic seed"
 npm ci --omit=dev
 # pg is a runtime dependency; migrations use it.
-node scripts/apply-migrations.js
+REQUIRE_CLOUDSQL_SUPERUSER=1 node scripts/apply-migrations.js
 APP_DB_USER="$RUNTIME_DB_USER" node scripts/grant-iam-app-user.js
 node scripts/generate-sample-data.js
 node scripts/migrate-sheets-to-pg.js --input tests/data/sample-sheets.json

@@ -14,6 +14,8 @@ Read `RULES.md` before changing anything. Do not deploy or load real resident da
 
 Test deploy (Cloud Shell, `ofek_test` only): see `docs/TEST_ENVIRONMENT.md`.
 
+Production cutover (owner-run Cloud Shell only): see `docs/PROD_CUTOVER.md`.
+
 ```
 npm install
 npm test

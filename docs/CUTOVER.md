@@ -2,7 +2,7 @@
 
 This repository change does not deploy, does not touch the live Apps Script, and does not connect to Cloud SQL.
 
-See the pull request report for Google Cloud / Apps Script configuration, GRANT SQL, and cutover steps.
+Owner-run production steps: `docs/PROD_CUTOVER.md` and `scripts/cutover-prod-cloudshell.sh`.
 
 ## Architecture
 

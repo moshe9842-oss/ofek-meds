@@ -1022,7 +1022,10 @@ function notesHtml(r) {
   if (!list.length) h += '<div class="ln empty">אין SOS או הערות</div>';
   list.forEach(function (n) {
     var key = esc(n.id || n.tmp);
-    h += '<div class="ln' + (n.removed ? ' removed' : '') + '"><span' + ed + ' data-nid="' + key + '">' + noteHtml(n.text) + '</span>';
+    var emptyNote = S.editing && !String(n.text || '').trim();
+    h += '<div class="ln' + (n.removed ? ' removed' : '') + '"><span' + ed + ' data-nid="' + key + '"' +
+      (S.editing ? ' data-placeholder="' + (n.kind === 'sos' ? 'כתיבת שורת SOS' : 'כתיבת הערה') + '"' : '') +
+      (emptyNote ? ' data-empty="1"' : '') + '>' + noteHtml(n.text) + '</span>';
     if (S.editing) {
       h += ' <span class="rowtools" style="display:inline-flex">' +
         '<button class="btn small" data-act="toggleKind" data-k="' + key + '">' + (n.kind === 'sos' ? 'SOS' : 'הערה') + '</button>' +
@@ -2020,7 +2023,12 @@ app.addEventListener('input', function (e) {
     var txt = t.innerText.replace(/\n$/, '');
     if (t.dataset.rf) S.draft[t.dataset.rf] = txt;
     else if (t.dataset.mid) { var m = findMed(t.dataset.mid); if (m) m[t.dataset.mf] = txt; }
-    else if (t.dataset.nid) { var n = findNote(t.dataset.nid); if (n) n.text = txt; }
+    else if (t.dataset.nid) {
+      var n = findNote(t.dataset.nid);
+      if (n) n.text = txt;
+      if (String(txt || '').trim()) t.removeAttribute('data-empty');
+      else t.setAttribute('data-empty', '1');
+    }
     markDirty();
   }
 });

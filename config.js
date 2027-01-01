@@ -34,9 +34,14 @@ window.OFEK_TEST_API_ALLOWLIST = [
     var bar = document.createElement('div');
     bar.id = 'ofek-test-banner';
     bar.setAttribute('role', 'status');
-    bar.style.cssText = 'position:sticky;top:0;z-index:200;background:#7a4b00;color:#fff;padding:8px 12px;text-align:center;font:700 15px sans-serif';
     bar.textContent = 'סביבת בדיקה — נתונים סינתטיים בלבד, לא האתר החי';
+    document.body.classList.add('ofek-has-test-banner');
     document.body.insertBefore(bar, document.body.firstChild);
+    function syncBannerHeight() {
+      document.documentElement.style.setProperty('--ofek-test-banner-height', bar.offsetHeight + 'px');
+    }
+    syncBannerHeight();
+    window.addEventListener('resize', syncBannerHeight);
   }
   if (document.body) showBanner();
   else document.addEventListener('DOMContentLoaded', showBanner);

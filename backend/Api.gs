@@ -60,9 +60,23 @@ function attachSession_(res, auth) {
   return res;
 }
 
+function maintenanceOn_() {
+  return String(PropertiesService.getScriptProperties().getProperty('MAINTENANCE') || '') === '1';
+}
+
+function maintenanceWrite_(action) {
+  return {
+    apiSave: 1, apiAddResident: 1, apiStockSave: 1, apiRxSave: 1,
+    apiSignedUpload: 1, apiSignedRecord: 1, apiSignedPrepare: 1
+  }[action] === 1;
+}
+
 function handleApiRequest_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
   var action = String(body.action || '');
+  if (maintenanceOn_() && maintenanceWrite_(action)) {
+    return { ok: false, error: 'maintenance', message: 'המערכת בעדכון קצר. אפשר לצפות, והשמירה תחזור בעוד כמה דקות.' };
+  }
   var auth = authenticatePwa_(body);
   if (!auth.ok) return auth;
 

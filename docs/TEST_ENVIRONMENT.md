@@ -86,7 +86,7 @@ In the Apps Script editor for **Ofek meds TEST API**:
    - The PWA `fetch()` does not send a Google browser session. Staff identity is the Google ID token in the POST body. The manifest uses `ANYONE_ANONYMOUS` so a later `clasp push` does not flip this back.
 5. Copy the `/exec` URL.
 
-Optional SharePoint test: copy the existing Microsoft Script Properties from the live project only if you intend to test signed forms. The rest of the kardex works without them.
+Signed forms: the TEST Apps Script is a new project, so it does not have the live Microsoft properties. Until `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, and `MS_REFRESH_TOKEN` are copied from the live project, the page shows `שמירת טפסים עוד לא הוגדרה`. The production cutover keeps the live Apps Script project, so those properties stay in place. Run `checkSharePointConfig` in the editor to confirm, without printing the secret values.
 
 ## 3. Check the PWA in a browser
 

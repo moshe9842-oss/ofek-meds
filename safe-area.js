@@ -15,9 +15,23 @@
     probe.remove();
     return value;
   }
+  function testInset(name) {
+    try {
+      var raw = new URLSearchParams(window.location.search).get(name);
+      if (raw == null || raw === '') return null;
+      var value = Number(raw);
+      return isFinite(value) && value >= 0 ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
   function apply() {
     var root = document.documentElement;
-    if (standalone() && measuredInset('top') < 1) {
+    var testTop = testInset('ofekSafeTop');
+    var testBottom = testInset('ofekSafeBottom');
+    if (testTop != null) root.style.setProperty('--ofek-safe-top', testTop + 'px');
+    if (testBottom != null) root.style.setProperty('--ofek-safe-bottom', testBottom + 'px');
+    if (testTop == null && standalone() && measuredInset('top') < 1) {
       root.style.setProperty('--ofek-safe-top', '59px');
       root.style.setProperty('--ofek-safe-bottom', '34px');
     }

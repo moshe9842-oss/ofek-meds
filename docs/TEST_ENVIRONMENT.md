@@ -82,32 +82,50 @@ In the Apps Script editor for **Ofek meds TEST API**:
 3. Run `installTestSecrets` once. Approve the new scopes. This copies `DATA_API_SECRET` from Secret Manager into Script Properties without displaying it.
 4. Deploy → New deployment → Web app:
    - Execute as: Me
-   - Who has access: Anyone
+   - Who has access: **Anyone, even anonymous** (`ANYONE_ANONYMOUS`)
+   - The PWA `fetch()` does not send a Google browser session. Staff identity is the Google ID token in the POST body. The manifest uses `ANYONE_ANONYMOUS` so a later `clasp push` does not flip this back.
 5. Copy the `/exec` URL.
 
 Optional SharePoint test: copy the existing Microsoft Script Properties from the live project only if you intend to test signed forms. The rest of the kardex works without them.
 
 ## 3. Check the PWA in a browser
 
-Do **not** change the live `config.js` on `main`.
+Do **not** change the live `config.js` `apiUrl`. The live site keeps pointing at the live Apps Script.
 
-For a test check, serve this branch (GitHub Pages preview, or any HTTPS static host) with a **temporary** `config.js`:
+Serve this branch locally:
 
-```javascript
-window.OFEK_CONFIG = {
-  apiUrl: 'PASTE_TEST_APPS_SCRIPT_EXEC_URL',
-  googleClientId: '640067389362-n2bha3o9d53ia9aaukhohmtara0ioe5h.apps.googleusercontent.com'
-};
+```bash
+cd ~/ofek-meds   # or the local clone of cursor/cloudsql-postgres-backend-22fd
+python3 -m http.server 8080
 ```
 
-Open that test URL on desktop and mobile. Sign in as a user who exists in the synthetic permissions table, for example by adding your own email to `ofek_test.permissions` if needed. The seeded synthetic users are:
+Open:
 
-- `editor.lotem@example.test` — edit, house `lotem` only
-- `viewer.gefen@example.test` — view, house `בית גפן` only
-- `editor.all@example.test` — edit, all houses
-- `viewer.none@example.test` — view, no houses
+```
+http://localhost:8080/?api=https://script.google.com/macros/s/AKfycbzL-1a7YlwsCsoow8X9Q3EPYHas4yVnbIUYWMGV9TuZrBo5v0D2lW1Kez-QpvN6DpAl4w/exec
+```
 
-A Google account that is not listed sees nothing.
+A brown banner should say this is the test environment. Without `?api=`, the same files still call the live Apps Script URL.
+
+Google sign-in needs this authorized JavaScript origin on OAuth client `640067389362-n2bha3o9d53ia9aaukhohmtara0ioe5h`:
+
+- `http://localhost:8080`
+
+`http://127.0.0.1:8080` is a different origin; add it too if you open that host. A phone cannot use the computer's `localhost`. Use Chrome DevTools device mode for a mobile viewport, or serve over HTTPS.
+
+Hard-refresh once so the service worker picks up `config.js`.
+
+### Checklist
+
+1. Sign in as `moshe@ofek.care`. The owner sees all houses.
+2. The house list shows the 3 synthetic houses: בית לוטם, בית גפן, בית אלישע.
+3. Open resident `ילד בדיקה א` and confirm medications are visible.
+4. Add a note and save.
+5. Change a stock quantity and save.
+6. Open the change log and confirm the note and stock rows. Access log rows are written on bootstrap/save; they are not a staff screen.
+7. Sign out and sign in with a Google account that is not `OWNER_EMAIL` and not in `permissions`. That account must see nothing.
+
+Synthetic staff accounts in the seed data use `@example.test` addresses and cannot complete a real Google sign-in. Use the owner account for the happy path, and a second real Google account for the denial check.
 
 ## 4. What this does not do
 

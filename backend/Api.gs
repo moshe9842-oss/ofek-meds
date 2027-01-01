@@ -3,7 +3,9 @@
  *
  * Deployment:
  *   Execute as: Me (USER_DEPLOYING)
- *   Who has access: Anyone
+ *   Who has access: Anyone, even anonymous (ANYONE_ANONYMOUS)
+ *   The PWA posts a Google ID token; Apps Script itself must accept the
+ *   cross-origin request without a Google browser session.
  *
  * Staff identity is the Google ID token / saved session already used by the PWA.
  * Authorization is the permissions table: a user who is not listed sees nothing.

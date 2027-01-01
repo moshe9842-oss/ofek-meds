@@ -8,7 +8,7 @@ See the pull request report for Google Cloud / Apps Script configuration, GRANT 
 
 - PWA stays on GitHub Pages and keeps posting to the Apps Script `/exec` URL.
 - Apps Script runs as the deploying owner, verifies the Google ID token or saved session, then calls a Cloud Run data API in `me-west1`.
-- Cloud Run connects to Cloud SQL with the Cloud SQL connector (Unix socket). The database keeps public IP with no authorized networks.
+- Cloud Run connects to Cloud SQL with the Cloud SQL Node connector and IAM database authentication. The database keeps public IP with no authorized networks. Password auth is only a local fallback.
 - Apps Script JDBC is not used: `Jdbc.getCloudSqlConnection` supports Cloud SQL MySQL only, and `Jdbc.getConnection` would require authorizing Google IP ranges.
 
 ## Why Session.getActiveUser() is not the identity source

@@ -45,6 +45,9 @@ async function main() {
       }
     }
     const db = (await client.query('SELECT current_database() AS d')).rows[0].d;
+    if (db === 'ofek_prod' && process.env.ALLOW_PROD !== '1' && process.argv.indexOf('--allow-prod') < 0) {
+      throw new Error('connected database is ofek_prod');
+    }
     await client.query('GRANT CONNECT ON DATABASE ' + db + ' TO ofek_app').catch(() => {});
   } finally {
     await client.end();

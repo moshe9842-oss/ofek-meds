@@ -15,11 +15,15 @@ function dataApiCall_(action, email, payload) {
   if (!url || !secret) {
     return { ok: false, error: 'config', message: 'חסרה הגדרת DATA_API_URL או DATA_API_SECRET.' };
   }
+  var headers = { 'X-Ofek-Backend-Secret': secret };
+  if (String(props.getProperty('DATA_API_INVOKER_SA') || '').trim()) {
+    headers.Authorization = 'Bearer ' + cloudRunIdToken_();
+  }
   var resp = UrlFetchApp.fetch(url, {
     method: 'post',
     contentType: 'application/json',
     muteHttpExceptions: true,
-    headers: { 'X-Ofek-Backend-Secret': secret },
+    headers: headers,
     payload: JSON.stringify({ action: action, email: email || '', payload: payload == null ? null : payload })
   });
   var code = resp.getResponseCode();

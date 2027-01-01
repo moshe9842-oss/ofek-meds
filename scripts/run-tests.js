@@ -15,8 +15,10 @@ const tests = spawnSync(process.execPath, ['--test', '--test-concurrency=1',
   'tests/unit/calculations.test.js',
   'tests/unit/permissions.test.js',
   'tests/unit/auth.test.js',
+  'tests/unit/db.test.js',
   'tests/integration/store.test.js',
   'tests/integration/migration.test.js',
-  'tests/e2e/api.test.js'
+  'tests/e2e/api.test.js',
+  'tests/e2e/smoke-local.test.js'
 ], { stdio: 'inherit', cwd: path.join(__dirname, '..'), env: process.env });
 process.exit(tests.status || 0);

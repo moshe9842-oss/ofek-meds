@@ -12,6 +12,8 @@ Staff PWA for medication charts, plus the backend that will store data in Cloud 
 
 Read `RULES.md` before changing anything. Do not deploy or load real resident data without owner approval.
 
+Test deploy (Cloud Shell, `ofek_test` only): see `docs/TEST_ENVIRONMENT.md`.
+
 ```
 npm install
 npm test

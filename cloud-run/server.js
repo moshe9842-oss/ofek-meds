@@ -1,7 +1,7 @@
 'use strict';
 
 const http = require('http');
-const { createPool } = require('../app/src/db');
+const { createPool, createPoolAsync } = require('../app/src/db');
 const { PostgresStore } = require('../app/src/postgres-store');
 const { handleApiRequest } = require('../app/src/api');
 
@@ -68,12 +68,23 @@ function createServer(options) {
   return server;
 }
 
-if (require.main === module) {
+async function start() {
   const port = Number(process.env.PORT || 8080);
-  const server = createServer({ internalAuth: process.env.INTERNAL_AUTH !== '0' });
+  const pool = await createPoolAsync();
+  const server = createServer({
+    pool,
+    internalAuth: process.env.INTERNAL_AUTH !== '0'
+  });
   server.listen(port, () => {
     console.log('ofek-meds data API listening on ' + port);
   });
 }
 
-module.exports = { createServer };
+if (require.main === module) {
+  start().catch((err) => {
+    console.error(String(err && err.message || err));
+    process.exit(1);
+  });
+}
+
+module.exports = { createServer, start };

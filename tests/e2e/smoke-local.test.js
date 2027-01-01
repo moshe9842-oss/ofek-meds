@@ -4,7 +4,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
 const path = require('path');
-const { resetAndSeed, appPool, storeFor } = require('../helpers');
+const { resetAndSeed, appPool, storeFor, ADMIN_URL } = require('../helpers');
 const { createServer } = require('../../cloud-run/server');
 
 function runSmoke(env) {
@@ -48,11 +48,15 @@ describe('deployed-api smoke script against local server', () => {
   it('passes permissions and unlisted-user checks', async () => {
     const r = await runSmoke(Object.assign({}, process.env, {
       DATA_API_URL: base,
-      DATA_API_SECRET: secret
+      DATA_API_SECRET: secret,
+      ADMIN_DATABASE_URL: ADMIN_URL,
+      APP_DB_USER: 'ofek_app'
     }));
     assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /PASS listed user sees only own houses/);
+    assert.match(r.stdout, /PASS unlisted user sees nothing/);
+    assert.match(r.stdout, /PASS audit log immutable for app role/);
     assert.match(r.stdout, /"ok":true/);
-    assert.match(r.stdout, /"unlistedDenied":true/);
     const health = await fetch(base + '/health');
     assert.equal(health.status, 200);
   });

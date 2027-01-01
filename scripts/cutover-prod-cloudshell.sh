@@ -4,7 +4,8 @@
 #
 # Phases:
 #   deploy-api   Cloud Run ofek-data-api + schema on ofek_prod. No sheet copy.
-#   freeze       Backup live Apps Script, add write freeze, keep the same /exec URL.
+#   export-check Read-only sheet export and tab counts. Run before freeze.
+#   freeze       Backup live Apps Script, publish the write freeze on the same /exec URL.
 #   migrate      Export live sheet, copy into ofek_prod, verify, set permissions.
 #   switch       Push the proxy backend to the live Apps Script project.
 #   smoke        Prod API smoke + count check. Leaves MAINTENANCE on.
@@ -32,6 +33,7 @@ WORKDIR="${CUTOVER_DIR:-$HOME/ofek-prod-cutover}"
 SSID="${SSID:-1e0PdfAbKvBo8TS_Tlw9OTwDtZ8RI-pXMqGLWdCPc7-w}"
 LIVE_DEPLOYMENT_ID="${LIVE_DEPLOYMENT_ID:-AKfycbzt-Lf5JOiJAjQOPNd4QrVWznZfxdFyZLQkS0nMqBVbYu-1qEG41VlQHrgb8IMgEhkRRw}"
 LIVE_SCRIPT_ID="${LIVE_SCRIPT_ID:-}"
+GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-640067389362-n2bha3o9d53ia9aaukhohmtara0ioe5h.apps.googleusercontent.com}"
 
 if [[ -z "$PHASE" ]]; then
   cat <<'EOF'
@@ -39,6 +41,7 @@ Usage: CONFIRM_PROD=1 bash scripts/cutover-prod-cloudshell.sh <phase>
 
 Phases, in order:
   deploy-api
+  export-check
   freeze
   migrate
   switch
@@ -104,6 +107,39 @@ start_proxy() {
   done
   OWNER_DB_USER_ENC="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$OWNER_EMAIL")"
   export DATABASE_URL="postgres://${OWNER_DB_USER_ENC}@127.0.0.1:${PROXY_PORT}/${DB_NAME}"
+}
+
+prepare_sheets_api() {
+  gcloud config set project "$PROJECT_ID" >/dev/null
+  gcloud services enable sheets.googleapis.com drive.googleapis.com --project "$PROJECT_ID"
+  gcloud auth application-default set-quota-project "$PROJECT_ID" >/dev/null 2>&1 || true
+  export GOOGLE_CLOUD_PROJECT="$PROJECT_ID"
+  export PROJECT_ID
+  export GOOGLE_ACCESS_TOKEN
+  GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"
+  export SSID
+}
+
+publish_live() {
+  local dir="$1" desc="$2"
+  if [[ ! -f "$dir/.clasp.json" ]]; then
+    cat > "$dir/.clasp.json" <<EOF
+{"scriptId":"${LIVE_SCRIPT_ID}","rootDir":".","scriptExtensions":[".js",".gs"],"htmlExtensions":[".html"],"jsonExtensions":[".json"]}
+EOF
+  fi
+  (cd "$dir" && clasp push --force)
+  (cd "$dir" && clasp deploy --deploymentId "$LIVE_DEPLOYMENT_ID" --description "$desc")
+}
+
+rollback_source() {
+  local candidate
+  for candidate in "$WORKDIR/live-deployed-v17" "$WORKDIR/live-backup"; do
+    if [[ -d "$candidate" ]] && ! grep -RqsE 'ofekMaintenanceBlock_|function setMaintenanceOn' "$candidate"; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
 }
 
 ensure_clasp() {
@@ -189,6 +225,16 @@ phase_deploy_api() {
     --member="user:${OWNER_EMAIL}" --role="roles/iam.serviceAccountTokenCreator" --quiet >/dev/null
 
   echo "SERVICE_URL=${SERVICE_URL}"
+  echo "Next: CONFIRM_PROD=1 bash scripts/cutover-prod-cloudshell.sh export-check"
+}
+
+phase_export_check() {
+  need_confirm
+  echo "==> export-check: read-only sheet export and tab counts"
+  prepare_sheets_api
+  node scripts/export-sheet-json.js --ssid "$SSID" --out "$WORKDIR/sheet-preflight.json"
+  chmod 600 "$WORKDIR/sheet-preflight.json"
+  echo "Export check passed. No Apps Script deploy and no database write."
   echo "Next: CONFIRM_PROD=1 LIVE_SCRIPT_ID=<id> bash scripts/cutover-prod-cloudshell.sh freeze"
 }
 
@@ -196,28 +242,43 @@ phase_freeze() {
   need_confirm
   need_script_id
   ensure_clasp
-  echo "==> freeze: backup live Apps Script and block writes"
-  if [[ ! -d "$WORKDIR/live-backup" ]]; then
-    mkdir -p "$WORKDIR/live-backup"
-    (cd "$WORKDIR/live-backup" && clasp clone "$LIVE_SCRIPT_ID")
-    if [[ ! -f "$WORKDIR/live-backup/Api.gs" && ! -f "$WORKDIR/live-backup/Code.gs" ]]; then
-      nested="$(find "$WORKDIR/live-backup" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-      if [[ -n "$nested" ]]; then
-        mv "$nested" "$WORKDIR/live-backup-src"
-        rm -rf "$WORKDIR/live-backup"
-        mv "$WORKDIR/live-backup-src" "$WORKDIR/live-backup"
+  echo "==> freeze: publish the write-freeze version on the live deployment"
+  local source_dir=""
+  if source_dir="$(rollback_source)"; then
+    echo "Using saved v17 source for the freeze publish"
+  else
+    if [[ ! -d "$WORKDIR/live-backup" ]]; then
+      mkdir -p "$WORKDIR/live-backup"
+      (cd "$WORKDIR/live-backup" && clasp clone "$LIVE_SCRIPT_ID")
+      if [[ ! -f "$WORKDIR/live-backup/Api.gs" && ! -f "$WORKDIR/live-backup/Code.gs" ]]; then
+        nested="$(find "$WORKDIR/live-backup" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        if [[ -n "$nested" ]]; then
+          mv "$nested" "$WORKDIR/live-backup-src"
+          rm -rf "$WORKDIR/live-backup"
+          mv "$WORKDIR/live-backup-src" "$WORKDIR/live-backup"
+        fi
       fi
     fi
+    source_dir="$WORKDIR/live-backup"
+  fi
+  if [[ ! -d "$WORKDIR/live-deployed-v17" ]]; then
+    mkdir -p "$WORKDIR/live-deployed-v17"
+    cp -a "$source_dir/." "$WORKDIR/live-deployed-v17/"
   fi
   rm -rf "$WORKDIR/live-freeze"
   mkdir -p "$WORKDIR/live-freeze"
-  cp -a "$WORKDIR/live-backup/." "$WORKDIR/live-freeze/"
+  cp -a "$source_dir/." "$WORKDIR/live-freeze/"
   node scripts/inject-maintenance-gate.js "$WORKDIR/live-freeze"
-  (cd "$WORKDIR/live-freeze" && clasp push --force)
-  echo
-  echo "Browser step:"
-  echo "  Open the live Apps Script editor and run setMaintenanceOn."
-  echo "  Staff can still view. Saves are refused until unfreeze or rollback."
+  publish_live "$WORKDIR/live-freeze" "maintenance freeze"
+  echo "Published the maintenance gate on deployment ${LIVE_DEPLOYMENT_ID}."
+  if (cd "$WORKDIR/live-freeze" && clasp run setMaintenanceOn); then
+    echo "MAINTENANCE=1"
+  else
+    echo
+    echo "Browser step:"
+    echo "  Open the live Apps Script editor and run setMaintenanceOn."
+    echo "  Staff can still view. Saves are refused until unfreeze or rollback."
+  fi
   echo "Then: CONFIRM_PROD=1 CONFIRM_FROZEN=1 bash scripts/cutover-prod-cloudshell.sh migrate"
 }
 
@@ -228,12 +289,8 @@ phase_migrate() {
     exit 2
   fi
   echo "==> migrate: export live sheet, copy to ${DB_NAME}, verify"
-  gcloud config set project "$PROJECT_ID" >/dev/null
-  gcloud services enable sheets.googleapis.com drive.googleapis.com --project "$PROJECT_ID"
+  prepare_sheets_api
   start_proxy
-  export GOOGLE_ACCESS_TOKEN
-  GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"
-  export SSID
   node scripts/export-sheet-json.js --ssid "$SSID" --out "$WORKDIR/sheet-before.json"
   ALLOW_PROD=1 node scripts/migrate-sheets-to-pg.js --input "$WORKDIR/sheet-before.json" --allow-prod
   ALLOW_PROD=1 node scripts/apply-prod-permissions.js --allow-prod
@@ -265,7 +322,7 @@ EOF
   echo "       DATA_API_URL=${SERVICE_URL}"
   echo "       DATA_API_INVOKER_SA=${INVOKER_SA}"
   echo "       OWNER_EMAIL=${OWNER_EMAIL}"
-  echo "       GOOGLE_CLIENT_ID=640067389362-n2bha3o9d53ia9aaukhohmtara0ioe5h"
+  echo "       GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
   echo "       MAINTENANCE=1"
   echo "  4. Run installProdSecrets once. It copies the prod secret without displaying it."
   echo "  5. Run checkSharePointConfig and confirm it reports that SharePoint is configured."
@@ -311,19 +368,21 @@ phase_unfreeze() {
 phase_rollback() {
   need_script_id
   ensure_clasp
-  if [[ ! -d "$WORKDIR/live-backup" ]]; then
-    echo "No live backup found in ${WORKDIR}/live-backup" >&2
+  local source_dir=""
+  if ! source_dir="$(rollback_source)"; then
+    echo "No v17 live backup found in ${WORKDIR}/live-deployed-v17 or ${WORKDIR}/live-backup" >&2
     exit 2
   fi
-  echo "==> rollback: restore the previous live Apps Script on the same /exec URL"
-  (cd "$WORKDIR/live-backup" && clasp push --force)
-  (cd "$WORKDIR/live-backup" && clasp deploy --deploymentId "$LIVE_DEPLOYMENT_ID" --description 'rollback to sheet backend')
+  echo "==> rollback: restore the v17 live Apps Script on the same /exec URL"
+  echo "Rollback source: ${source_dir}"
+  publish_live "$source_dir" "rollback to sheet backend v17"
   echo "Live app is back on the sheet backend. The sheet was not modified."
   echo "If staff saved data after unfreeze, those Postgres writes are not on the sheet."
 }
 
 case "$PHASE" in
   deploy-api) phase_deploy_api ;;
+  export-check) phase_export_check ;;
   freeze) phase_freeze ;;
   migrate) phase_migrate ;;
   switch) phase_switch ;;

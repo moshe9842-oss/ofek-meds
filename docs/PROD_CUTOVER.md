@@ -40,7 +40,13 @@ export LIVE_SCRIPT_ID='<live script id>'
 bash scripts/cutover-prod-cloudshell.sh deploy-api
 ```
 
-`deploy-api` creates Cloud Run `ofek-data-api` on `ofek_prod`, with its own Secret Manager secret `ofek-data-api-prod-secret`, IAM database authentication, `--no-allow-unauthenticated`, and `--min-instances 0`. It does not copy the sheet.
+`deploy-api` creates Cloud Run `ofek-data-api` on `ofek_prod`, with its own Secret Manager secret `ofek-data-api-prod-secret`, IAM database authentication, `--no-allow-unauthenticated`, and `--min-instances 0`. It does not copy the sheet. If this phase already succeeded, skip it.
+
+Before freezing, run the read-only export check. It enables the Sheets API, sets the quota project to `ofek-meds`, exports the live sheet, and prints tab counts only:
+
+```bash
+CONFIRM_PROD=1 bash scripts/cutover-prod-cloudshell.sh export-check
+```
 
 ```bash
 npm install -g @google/clasp
@@ -49,7 +55,7 @@ clasp login --no-localhost
 CONFIRM_PROD=1 LIVE_SCRIPT_ID="$LIVE_SCRIPT_ID" bash scripts/cutover-prod-cloudshell.sh freeze
 ```
 
-Browser: in the live Apps Script editor, run `setMaintenanceOn`. Staff can still view. Saves are refused.
+`freeze` publishes the maintenance-gate version on the same deployment. If `clasp run setMaintenanceOn` cannot set the property, run `setMaintenanceOn` in the live Apps Script editor. Staff can still view. Saves are refused.
 
 ```bash
 CONFIRM_PROD=1 CONFIRM_FROZEN=1 bash scripts/cutover-prod-cloudshell.sh migrate
@@ -88,7 +94,11 @@ Browser: run `setMaintenanceOff`.
 LIVE_SCRIPT_ID="$LIVE_SCRIPT_ID" bash scripts/cutover-prod-cloudshell.sh rollback
 ```
 
-This restores the backed-up live Apps Script and republishes it on the same `/exec` URL. The sheet is unchanged. If staff already saved after unfreeze, those new rows are in Postgres only.
+This restores the saved v17 source from `~/ofek-prod-cutover/live-deployed-v17`, or from `live-backup` if that copy has no maintenance gate, and republishes it on the same `/exec` URL. The sheet is unchanged. If staff already saved after unfreeze, those new rows are in Postgres only.
+
+## Resume after the first migrate failure
+
+`deploy-api` is already done. The live app is on the sheet. Pull this branch, run `export-check`, then continue with `freeze`. Do not re-run `deploy-api` unless the Cloud Run service itself needs a new revision.
 
 ## Signed forms
 

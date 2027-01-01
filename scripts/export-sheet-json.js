@@ -6,6 +6,8 @@
  * Uses the operator access token. Does not print cell values.
  *
  *   GOOGLE_ACCESS_TOKEN=... SSID=... node scripts/export-sheet-json.js --out dump.json
+ *
+ * User credentials need a quota project. Send x-goog-user-project, default ofek-meds.
  */
 
 const fs = require('fs');
@@ -24,8 +26,21 @@ function parseArgs(argv) {
   return out;
 }
 
+function quotaProject() {
+  return String(process.env.GOOGLE_CLOUD_PROJECT || process.env.PROJECT_ID || 'ofek-meds').trim() || 'ofek-meds';
+}
+
+function sheetsBase() {
+  return String(process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
+}
+
 async function googleGet(token, url) {
-  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  const res = await fetch(url, {
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'x-goog-user-project': quotaProject()
+    }
+  });
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch (e) { json = { error: { message: text.slice(0, 180) } }; }
@@ -45,7 +60,7 @@ async function main() {
   }
   const meta = await googleGet(
     token,
-    'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(args.ssid) +
+    sheetsBase() + '/v4/spreadsheets/' + encodeURIComponent(args.ssid) +
       '?fields=properties.title,sheets.properties.title'
   );
   const present = {};
@@ -62,7 +77,7 @@ async function main() {
     const range = encodeURIComponent("'" + name.replace(/'/g, "''") + "'");
     const data = await googleGet(
       token,
-      'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(args.ssid) +
+      sheetsBase() + '/v4/spreadsheets/' + encodeURIComponent(args.ssid) +
         '/values/' + range + '?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS'
     );
     const values = data.values || [];

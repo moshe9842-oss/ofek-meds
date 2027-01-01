@@ -982,7 +982,7 @@ function detailsHtml(r, psych) {
     (S.editing && !S.print ? '<span class="health-fund-edit">' + healthFundControls(r) + '</span><span class="health-fund-print">' + healthValue + '</span>' : healthValue) + '</div>';
   return '<div class="details">' + dateHtml + f('name', 'n', 'שם:') + f('birthDate', 'b', 'ת.לידה:') + f('idNumber', 'b', 'ת.ז.') + healthHtml + '</div>';
 }
-var SHADES = { 'בוקר': '#E8F4F1', 'צהריים': '#FBF3DC', 'צהרים': '#FBF3DC', 'אחר צהריים': '#FCEBDD', 'אחר צהרים': '#FCEBDD', 'ערב': '#E6EEF6', 'לפני שינה': '#EFEAF6' };
+var SHADES = { 'בוקר': '#E7EDE0', 'צהריים': '#F6EFE0', 'צהרים': '#F6EFE0', 'אחר צהריים': '#F6E6DC', 'אחר צהרים': '#F6E6DC', 'ערב': '#F3E4DC', 'לפני שינה': '#EDE6DA' };
 
 function medsHtml(r, opts) {
   opts = opts || {};
@@ -1022,7 +1022,10 @@ function notesHtml(r) {
   if (!list.length) h += '<div class="ln empty">אין SOS או הערות</div>';
   list.forEach(function (n) {
     var key = esc(n.id || n.tmp);
-    h += '<div class="ln' + (n.removed ? ' removed' : '') + '"><span' + ed + ' data-nid="' + key + '">' + noteHtml(n.text) + '</span>';
+    var emptyNote = S.editing && !String(n.text || '').trim();
+    h += '<div class="ln' + (n.removed ? ' removed' : '') + '"><span' + ed + ' data-nid="' + key + '"' +
+      (S.editing ? ' data-placeholder="' + (n.kind === 'sos' ? 'כתיבת שורת SOS' : 'כתיבת הערה') + '"' : '') +
+      (emptyNote ? ' data-empty="1"' : '') + '>' + noteHtml(n.text) + '</span>';
     if (S.editing) {
       h += ' <span class="rowtools" style="display:inline-flex">' +
         '<button class="btn small" data-act="toggleKind" data-k="' + key + '">' + (n.kind === 'sos' ? 'SOS' : 'הערה') + '</button>' +
@@ -2020,7 +2023,12 @@ app.addEventListener('input', function (e) {
     var txt = t.innerText.replace(/\n$/, '');
     if (t.dataset.rf) S.draft[t.dataset.rf] = txt;
     else if (t.dataset.mid) { var m = findMed(t.dataset.mid); if (m) m[t.dataset.mf] = txt; }
-    else if (t.dataset.nid) { var n = findNote(t.dataset.nid); if (n) n.text = txt; }
+    else if (t.dataset.nid) {
+      var n = findNote(t.dataset.nid);
+      if (n) n.text = txt;
+      if (String(txt || '').trim()) t.removeAttribute('data-empty');
+      else t.setAttribute('data-empty', '1');
+    }
     markDirty();
   }
 });
@@ -3107,7 +3115,7 @@ function uiIcon(name) {
   var span = document.createElement('span');
   span.className = 'ui-icon noprint';
   span.setAttribute('aria-hidden', 'true');
-  span.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + UI_ICONS[name] + '</svg>';
+  span.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + UI_ICONS[name] + '</svg>';
   return span;
 }
 var UI_ACTIONS = {

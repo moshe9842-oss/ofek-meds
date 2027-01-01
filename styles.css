@@ -71,7 +71,7 @@
   unicode-range: U+D, U+20-7E, U+A0-A5, U+A7-AC, U+AE-B1, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+1DE-1DF, U+1FA-1FB, U+22A-22D, U+2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+327, U+1E08-1E09, U+1E2E-1E2F, U+1E4C-1E4F, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2212;
 }
 
-:root{--teal:#0B5A4A;--border:#9DBDB4;--note:#5A3E00;--gold:#D9A441;--ink:#1d2b27}
+:root{--teal:#4A5A3C;--border:#E2D9CA;--note:#7A4A16;--gold:#C06A45;--ink:#2B2B2B}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#eef2f0;color:var(--ink);font-family:'David Libre','David',serif}
 button,input,textarea,select{font-family:inherit;font-size:inherit}
@@ -118,7 +118,7 @@ button,input,textarea,select{font-family:inherit;font-size:inherit}
 .hdr .ttl{flex:1;text-align:center;color:var(--teal);font-weight:700;font-size:16pt;line-height:1.15}
 .gap{height:4mm}
 .gap.s{height:2mm}
-.details{border:1.2px solid var(--border);background:#F3F8F6;text-align:center;padding:2mm 3mm}
+.details{border:1.2px solid var(--border);background:#F4EFE6;text-align:center;padding:2mm 3mm}
 .details .d{color:#3A5A52;font-size:11pt;direction:ltr}
 .details .n{color:var(--teal);font-weight:700;font-size:15pt}
 .details .b{font-size:12pt}
@@ -151,12 +151,12 @@ td.tools,th.tools{border:none!important;background:transparent!important;padding
 /* cover */
 .cover .logos{display:flex;justify-content:space-between;align-items:flex-start;direction:rtl}
 .cover .logos img{height:38mm}
-.cover .box{margin-top:55mm;border:2.5px solid var(--teal);background:#F3F8F6;text-align:center;padding:14mm 3mm}
+.cover .box{margin-top:55mm;border:2.5px solid var(--teal);background:#F4EFE6;text-align:center;padding:14mm 3mm}
 .cover .box .t{font-size:40pt;font-weight:700;color:var(--teal)}
 .cover .box .d{font-size:24pt;color:#3A5A52;direction:ltr;margin-top:4mm}
 
 /* psychiatrist page */
-.psych .status-box{border:1.2px solid var(--border);background:#F3F8F6;padding:2mm 3.5mm;min-height:12mm;font-size:11pt}
+.psych .status-box{border:1.2px solid var(--border);background:#E7EDE0;padding:2mm 3.5mm;min-height:12mm;font-size:11pt}
 .psych .status-box .lb{font-weight:700;color:var(--teal);font-size:12pt}
 .psych .lbl{font-weight:700;color:var(--teal);font-size:12pt;text-align:right;margin:1.5mm 0 1mm}
 .psych .wl{border-bottom:1px solid #8AA89F;height:7.5mm}
@@ -176,11 +176,11 @@ td.tools,th.tools{border:none!important;background:transparent!important;padding
 .panel .psych-picker input{display:block;-webkit-appearance:none;appearance:none;width:100%;min-width:0;max-width:100%;min-height:48px;margin:0;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);font-family:'David Libre','David',serif;font-size:18px;line-height:1.4;text-align:right;direction:rtl}
 .panel .psych-picker input::-webkit-date-and-time-value{text-align:right;min-height:1.4em;margin:0}
 .panel .psych-picker input:focus,.status-textarea:focus{outline:2px solid var(--teal);outline-offset:0}
-.psych-when-preview{margin-top:8px;padding:6px 10px;background:#F3F8F6;border:1px solid var(--border);border-radius:6px;color:var(--teal);font-size:18px;font-weight:700}
+.psych-when-preview{margin-top:8px;padding:6px 10px;background:#F4EFE6;border:1px solid var(--border);border-radius:6px;color:var(--teal);font-size:18px;font-weight:700}
 .psych-help{color:#456;font-size:16px;margin:4px 0 8px}
 .panel .checks label{display:flex;align-items:center;gap:8px;min-height:34px}
 .psych-setup .checks input{width:18px;height:18px;accent-color:var(--teal);flex:0 0 auto}
-.psych-desc{background:#F3F8F6;border:1.2px solid var(--border);padding:6px 10px 10px;margin:8px 0}
+.psych-desc{background:#F4EFE6;border:1.2px solid var(--border);padding:6px 10px 10px;margin:8px 0}
 .psych-desc[hidden]{display:none}
 .panel .psych-desc label{color:var(--teal);margin:0 0 5px}
 .status-textarea{display:block;width:100%;min-height:84px;margin:0;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);font-family:'David Libre','David',serif;font-size:18px;line-height:1.4;text-align:right;resize:vertical}
@@ -499,7 +499,7 @@ td.tools,th.tools{border:none!important;background:transparent!important;padding
 @media screen{
  html{color-scheme:light}
  #app{padding-top:0}
- body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:#0B5A4A;opacity:1;z-index:100;pointer-events:none}
+ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:#FFFFFF;opacity:1;z-index:100;pointer-events:none}
  #app.ui-color{padding-top:0}
  #app.ui-color > .nav-banner{background:#0B5A4A;background-image:none;opacity:1;filter:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding-top:calc(12px + env(safe-area-inset-top,0px));margin:0}
  body:has(#app.ui-color)::before{background:#0B5A4A}
@@ -1007,7 +1007,7 @@ html body #pdf-stage section.page.psych.psych-compact .parent-consent-line{line-
 .rx-screen .resident-tabs{margin:0 0 12px;padding:0}
 .rx-screen{box-sizing:border-box;width:100%;min-width:0;color:var(--ink);overflow-wrap:anywhere}
 .rx-screen h1{font-size:24px;margin:12px 0 14px}
-.rx-kupah-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 14px;margin-bottom:14px;border-radius:10px;background:#eef6f3;border:1px solid #c7ddd6;font-size:17px}
+.rx-kupah-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 14px;margin-bottom:14px;border-radius:10px;background:#F4EFE6;border:1px solid #E2D9CA;font-size:17px}
 .rx-kupah-bar.rx-kupah-maccabi{background:#fff6e5;border-color:#e6b85c}
 .rx-kupah-note{display:inline-block;padding:4px 12px;border-radius:999px;background:#d97706;color:#fff;font-weight:700;font-size:15px}
 .rx-alert-banner{padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:15px;line-height:1.45}
@@ -1020,7 +1020,7 @@ html body #pdf-stage section.page.psych.psych-compact .parent-consent-line{line-
 .rx-controls{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
 .rx-controls label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:15px;color:#243d35;font-weight:700}
 .rx-controls input,.rx-controls select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:6px 8px;border:1px solid #a9bfb7;border-radius:8px;background:#fff;color:#243d35;font:inherit;font-size:16px}
-.rx-preview{grid-column:1/-1;font-size:15px;color:#0B5A4A;font-weight:700;background:#f2f8f6;padding:6px 10px;border-radius:8px}
+.rx-preview{grid-column:1/-1;font-size:15px;color:#4A5A3C;font-weight:700;background:#F7F1E8;padding:6px 10px;border-radius:8px}
 .rx-controls .btn{min-height:44px;grid-column:1/-1}
 .rx-history{margin-top:10px;border-top:1px solid #e4ece8;padding-top:8px}
 .rx-history summary{cursor:pointer;font-size:15px;font-weight:700;color:#355249;padding:4px 0}

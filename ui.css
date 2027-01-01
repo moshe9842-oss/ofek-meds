@@ -239,7 +239,7 @@ html body .auth-screen{background:var(--ui-bg)}
 html body .auth-card{border:1px solid var(--ui-line);border-top:4px solid var(--ui-teal);border-radius:16px;padding:32px 24px;box-shadow:var(--ui-shadow)}
 html body #app.ui-color .panel.psych-setup h2{border-bottom:1px solid var(--ui-line)}
 html body #app.ui-color .panel.psych-setup .checks label{min-height:44px;border-radius:10px;padding:8px}
-html body .toast{background:#123F34;border-radius:12px;padding:8px 16px;box-shadow:var(--ui-shadow-hover);font-size:17px}
+html body .toast{background:#123F34;border-radius:12px;padding:8px 16px;box-shadow:var(--ui-shadow-hover);font-size:17px;bottom:calc(18px + var(--ofek-safe-bottom, 0px))}
 html body .toast.err{background:#963D32}
 html body #app.ui-color .logtable{font-variant-numeric:tabular-nums}
 html body #app.ui-color .logtable td{padding:8px;font-size:16px}
@@ -436,8 +436,9 @@ html body #app .resident-tabs .btn{flex:1 1 0;min-width:0;padding:8px 6px!import
 html body #app .resident-tabs .btn .ui-icon svg{width:16px;height:16px}
 html body #app .resident-tabs .tab-count{margin-right:2px;padding:0 6px;font-size:12px;line-height:1.5;flex-shrink:0}
 
-/* iPhone home-screen safe area. black-translucent draws under the status bar. */
+/* Shared status-bar and header safe area for every screen. */
 :root{
+ --ofek-header-green:#0B5A4A;
  --ofek-safe-top:constant(safe-area-inset-top);
  --ofek-safe-top:env(safe-area-inset-top,0px);
  --ofek-safe-right:constant(safe-area-inset-right);
@@ -447,11 +448,20 @@ html body #app .resident-tabs .tab-count{margin-right:2px;padding:0 6px;font-siz
  --ofek-safe-left:constant(safe-area-inset-left);
  --ofek-safe-left:env(safe-area-inset-left,0px);
  --ofek-banner-height:0px;
+ --ofek-header-gap:12px;
 }
 html body::before{
+ content:"";
+ position:fixed;
+ top:0;left:0;right:0;
  height:var(--ofek-safe-top)!important;
- background:#0B5A4A!important;
- z-index:300!important;
+ background:var(--ofek-header-green)!important;
+ background-image:none!important;
+ opacity:1!important;
+ -webkit-backdrop-filter:none!important;
+ backdrop-filter:none!important;
+ z-index:500!important;
+ pointer-events:none;
 }
 html body #app{
  padding-left:var(--ofek-safe-left);
@@ -459,21 +469,56 @@ html body #app{
  padding-bottom:var(--ofek-safe-bottom);
 }
 html body #app .nav-banner,
-html body #app > .sheet-banner{
+html body #app.ui-color > .nav-banner,
+html body #app .nav-banner.sheet-banner,
+html body #app > .sheet-banner,
+html body #app .ui-loading-head{
+ display:block!important;
  position:sticky!important;
  top:0!important;
  z-index:40!important;
  margin-top:0!important;
- padding-top:calc(12px + var(--ofek-safe-top))!important;
+ background:var(--ofek-header-green)!important;
+ background-image:none!important;
+ opacity:1!important;
+ filter:none!important;
+ -webkit-backdrop-filter:none!important;
+ backdrop-filter:none!important;
+ padding-top:calc(var(--ofek-header-gap) + var(--ofek-safe-top))!important;
+ padding-bottom:12px!important;
  padding-left:max(12px,var(--ofek-safe-left))!important;
  padding-right:max(12px,var(--ofek-safe-right))!important;
+}
+html body #app .ui-loading-head{
+ display:flex!important;
+ align-items:center;
+ justify-content:center;
+ color:#fff;
 }
 html body #app > .bar{
  top:var(--ofek-banner-height)!important;
  padding-left:max(8px,var(--ofek-safe-left))!important;
  padding-right:max(8px,var(--ofek-safe-right))!important;
+ background:#fff!important;
+ background-image:none!important;
+ -webkit-backdrop-filter:none!important;
+ backdrop-filter:none!important;
 }
 html body #app > .bar.sheet-view-bar,
 html body #app > .bar.sheet-edit-bar{
  top:var(--ofek-banner-height)!important;
+}
+html body #app > .msg{
+ padding-top:calc(24px + var(--ofek-safe-top))!important;
+ padding-bottom:calc(24px + var(--ofek-safe-bottom))!important;
+}
+html body :is(.scan-overlay,.signed-overlay,.pdf-dialog,.add-resident-dialog,.description-dialog){
+ padding-top:calc(12px + var(--ofek-safe-top))!important;
+ padding-right:max(12px,var(--ofek-safe-right))!important;
+ padding-bottom:calc(12px + var(--ofek-safe-bottom))!important;
+ padding-left:max(12px,var(--ofek-safe-left))!important;
+}
+html body .scan-overlay{
+ background:var(--ofek-header-green)!important;
+ background-image:none!important;
 }
